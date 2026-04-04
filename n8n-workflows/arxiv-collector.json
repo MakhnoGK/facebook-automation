@@ -7,7 +7,10 @@
       "name": "Schedule Trigger",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [250, 300],
+      "position": [
+        250,
+        300
+      ],
       "parameters": {
         "rule": {
           "interval": [
@@ -24,7 +27,10 @@
       "name": "Fetch arXiv Feed",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [470, 300],
+      "position": [
+        470,
+        300
+      ],
       "parameters": {
         "method": "GET",
         "url": "https://export.arxiv.org/api/query",
@@ -66,7 +72,10 @@
       "name": "Parse XML",
       "type": "n8n-nodes-base.xml",
       "typeVersion": 1,
-      "position": [690, 300],
+      "position": [
+        690,
+        300
+      ],
       "parameters": {
         "options": {}
       }
@@ -76,7 +85,10 @@
       "name": "Extract Entries",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [910, 300],
+      "position": [
+        910,
+        300
+      ],
       "parameters": {
         "mode": "runOnceForAllItems",
         "jsCode": "const items = $input.all();\nconst root = items[0].json;\n// n8n XML node reads from root.data (raw XML) and writes the parsed object back to root.data\nconst parsed = root.data || root;\nconst feed = parsed.feed || parsed;\nlet entries = feed.entry || [];\nif (!Array.isArray(entries)) {\n  entries = entries ? [entries] : [];\n}\nconst result = [];\nfor (const entry of entries) {\n  const get = (v) => {\n    if (v === null || v === undefined) return '';\n    if (typeof v === 'object') return v._ || '';\n    return String(v);\n  };\n  const sourceUrl = get(entry.id).trim();\n  const rawTitle = get(entry.title);\n  const sourceTitle = rawTitle.trim().replace(/\\s+/g, ' ').slice(0, 500);\n  const rawContent = get(entry.summary).trim().slice(0, 8000);\n  const publishedAt = get(entry.published).trim();\n  if (!sourceUrl || !sourceTitle) continue;\n  result.push({\n    json: { sourceUrl, sourceTitle, sourceName: 'arxiv', rawContent, publishedAt }\n  });\n}\nreturn result;"
@@ -87,7 +99,10 @@
       "name": "Split In Batches",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
-      "position": [1130, 300],
+      "position": [
+        1130,
+        300
+      ],
       "parameters": {
         "batchSize": 1,
         "options": {}
@@ -98,7 +113,10 @@
       "name": "POST to NestJS",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1350, 300],
+      "position": [
+        1350,
+        300
+      ],
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
@@ -128,10 +146,106 @@
       "name": "Log Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1570, 300],
+      "position": [
+        1570,
+        300
+      ],
       "parameters": {
         "mode": "runOnceForEachItem",
         "jsCode": "const res = $input.item.json;\nif (res.error || res.statusCode >= 400) {\n  console.log('arXiv ingest error: ' + JSON.stringify(res));\n} else {\n  console.log('arXiv article ingested | id: ' + res.id + ' | isDuplicate: ' + res.isDuplicate);\n}\nreturn { json: res };"
+      }
+    },
+    {
+      "id": "b0f15efa-7994-4f1b-a78b-06932586a2c1",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f50e9607-5575-48b0-9fa7-d97ebe435a99",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "53853c29-2fc9-4eae-a5f0-0a1ea26ba11a",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1790,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
       }
     }
   ],
@@ -140,7 +254,7 @@
       "main": [
         [
           {
-            "node": "Fetch arXiv Feed",
+            "node": "Start Run",
             "type": "main",
             "index": 0
           }
@@ -182,7 +296,13 @@
     },
     "Split In Batches": {
       "main": [
-        [],
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "POST to NestJS",
@@ -206,6 +326,11 @@
             "node": "Log Result",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -215,6 +340,17 @@
         [
           {
             "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch arXiv Feed",
             "type": "main",
             "index": 0
           }

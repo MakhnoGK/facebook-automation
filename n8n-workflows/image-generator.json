@@ -115,7 +115,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return [];\n}\nreturn {\n  json: {\n    ...post,\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
+        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
       }
     },
     {
@@ -357,7 +357,8 @@
         "contentType": "binaryData",
         "inputDataFieldName": "imageFile",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "c34adfd3-92cb-47f9-b6cf-dff2dbf49361",
@@ -388,7 +389,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { provider: 'openai', model: 'dall-e-3', operation: 'image', costUsd: $('Handle Generation Result').item.json.cost, postId: $('Handle Generation Result').item.json.postId } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "b041947a-14ba-45aa-be8a-5964f6824c27",
@@ -419,7 +421,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { imageUrl: $('Upload Image to NestJS').item.json.imageUrl } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "cbe9f08e-9dd7-4ccd-9833-6bbeb64b4b33",
@@ -434,6 +437,145 @@
         "mode": "runOnceForEachItem",
         "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst imageUrl = $('Upload Image to NestJS').item.json.imageUrl;\nconsole.log(`Generated image | postId=${generated.postId} | imageUrl=${imageUrl} | costUsd=${generated.cost.toFixed(2)}`);\nreturn { json: $input.item.json };"
       }
+    },
+    {
+      "id": "1fc3a378-99c0-4799-9e9a-3cc561ca9d9d",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "56c97a4b-76b7-474a-a63e-aa987eb7c398",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d1a766f7-7251-46c5-a934-44835e6e7e97",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7ea9cb2c-7a9f-4193-89cd-34e269fb628b",
+      "name": "Route Budget Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1560,
+        160
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'pause' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "449290a9-b80f-40e7-8d9d-67f471e678c9",
+      "name": "Pause Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -441,7 +583,7 @@
       "main": [
         [
           {
-            "node": "Fetch Generated Posts",
+            "node": "Start Run",
             "type": "main",
             "index": 0
           }
@@ -472,7 +614,13 @@
     },
     "Split In Batches": {
       "main": [
-        [],
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Check Daily Budget",
@@ -497,7 +645,7 @@
       "main": [
         [
           {
-            "node": "DALL-E 3 Image Generation",
+            "node": "Route Budget Result",
             "type": "main",
             "index": 0
           }
@@ -675,6 +823,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -683,6 +838,13 @@
         [
           {
             "node": "Update Post Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
             "type": "main",
             "index": 0
           }
@@ -697,6 +859,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -705,6 +874,35 @@
         [
           {
             "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch Generated Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Budget Result": {
+      "main": [
+        [
+          {
+            "node": "Pause Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DALL-E 3 Image Generation",
             "type": "main",
             "index": 0
           }

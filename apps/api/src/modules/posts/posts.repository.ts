@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { PostEntity, PostSourceName } from './entities/post.entity';
-import { PostFiltersDto } from './dto/post-filters.dto';
+import { POST_ORDER_DIRECTIONS, POST_ORDER_FIELDS, PostFiltersDto } from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 
 @Injectable()
@@ -34,9 +34,21 @@ export class PostsRepository {
   }
 
   async findAll(filters: PostFiltersDto): Promise<PostEntity[]> {
+    const orderByColumnMap: Record<(typeof POST_ORDER_FIELDS)[number], string> = {
+      createdAt: 'post.created_at',
+      publishedAt: 'post.published_at',
+      updatedAt: 'post.updated_at',
+    };
+    const orderDirectionMap: Record<(typeof POST_ORDER_DIRECTIONS)[number], 'ASC' | 'DESC'> = {
+      asc: 'ASC',
+      desc: 'DESC',
+    };
     const query = this.postRepository
       .createQueryBuilder('post')
-      .orderBy('post.created_at', 'ASC')
+      .orderBy(
+        orderByColumnMap[filters.orderBy ?? 'createdAt'],
+        orderDirectionMap[filters.order ?? 'asc'],
+      )
       .take(filters.limit ?? 20);
 
     if (filters.status) {

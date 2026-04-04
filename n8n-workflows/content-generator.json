@@ -115,7 +115,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.ANTHROPIC_DAILY_BUDGET_USD || '1.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily Anthropic budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return [];\n}\nreturn {\n  json: {\n    ...post,\n    anthropicDailyCost: totalCost,\n    anthropicDailyBudget: budget,\n  },\n};"
+        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.ANTHROPIC_DAILY_BUDGET_USD || '1.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily Anthropic budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    anthropicDailyCost: totalCost,\n    anthropicDailyBudget: budget,\n  },\n};"
       }
     },
     {
@@ -262,7 +262,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'rewrite', inputTokens: $json.inputTokens, outputTokens: $json.outputTokens, costUsd: $json.totalCost, postId: $json.postId } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "6d4dc0d7-f980-4b16-b4f6-b53064bc2fd2",
@@ -293,7 +294,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { generatedText: $('Parse Claude Response').item.json.postText, imagePrompt: $('Parse Claude Response').item.json.imagePrompt } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "76f313cb-8bd6-4f3a-a57b-a304d28f2663",
@@ -308,6 +310,145 @@
         "mode": "runOnceForEachItem",
         "jsCode": "const parsed = $('Parse Claude Response').item.json;\nconst preview = (parsed.postText || '').slice(0, 100).replace(/\\s+/g, ' ');\nconsole.log(`Generated post | postId=${parsed.postId} | costUsd=${parsed.totalCost.toFixed(6)} | preview=${preview}`);\nreturn { json: $input.item.json };"
       }
+    },
+    {
+      "id": "10d828f6-dcda-4d3c-90be-8e6405ecbbc0",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "dba29c5a-33b5-4c84-9c4c-19aee3e603cd",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f7deec9c-0992-4594-bf75-3429e2ed2af8",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "804c4289-f451-4884-9f50-e6dab835b4f4",
+      "name": "Route Budget Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1560,
+        160
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'pause' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "f1f5ace0-31ea-467c-b007-22e8d302ab3e",
+      "name": "Pause Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -315,7 +456,7 @@
       "main": [
         [
           {
-            "node": "Fetch Draft Posts",
+            "node": "Start Run",
             "type": "main",
             "index": 0
           }
@@ -346,7 +487,13 @@
     },
     "Split In Batches": {
       "main": [
-        [],
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Check Daily Budget",
@@ -371,7 +518,7 @@
       "main": [
         [
           {
-            "node": "Claude API Rewrite",
+            "node": "Route Budget Result",
             "type": "main",
             "index": 0
           }
@@ -455,6 +602,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -466,6 +620,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -474,6 +635,35 @@
         [
           {
             "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch Draft Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Budget Result": {
+      "main": [
+        [
+          {
+            "node": "Pause Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claude API Rewrite",
             "type": "main",
             "index": 0
           }

@@ -91,7 +91,7 @@ export class PostsService {
     post.scorerImprovement = dto.scorerImprovement;
     post.suggestedForGroups = dto.suggestedForGroups;
     post.systemNote = null;
-    post.status = PostStatus.PENDING_REVIEW;
+    post.status = PostStatus.REVIEW;
 
     return this.postsRepository.save(post);
   }

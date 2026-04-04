@@ -1,0 +1,446 @@
+{
+  "id": "94ab1f41-dc5d-4924-a6b2-ef8d52f1d6f2",
+  "name": "Budget Monitor",
+  "nodes": [
+    {
+      "id": "3e2d510d-8bbd-4e3e-91de-c582eb0f0261",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "94d79496-9286-4581-b15c-7e974ddf69f4",
+      "name": "Get Anthropic Daily Total",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        220
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage/daily-total?provider=anthropic",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0c3e3238-6fdc-4eb2-a087-7b7337b642bb",
+      "name": "Get OpenAI Daily Total",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        220
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage/daily-total?provider=openai",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "659fae47-7dcf-4790-8418-9d91d1d86efa",
+      "name": "Get Last Published Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        220
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts?status=published&limit=1&orderBy=publishedAt&order=desc",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "78e1e860-305a-4115-a4a5-36c82e27eb93",
+      "name": "Evaluate Budgets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        220
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const anthropic = $('Get Anthropic Daily Total').first().json;\nconst openai = $('Get OpenAI Daily Total').first().json;\nconst publishedPayload = $('Get Last Published Post').first().json;\nconst publishedBody = publishedPayload?.body;\nconst publishedPosts = Array.isArray(publishedBody) ? publishedBody : Array.isArray(publishedBody?.posts) ? publishedBody.posts : [];\nconst alerts = [];\nconst thresholds = [\n  { threshold: 1.0, level: 'critical', message: 'Budget exceeded' },\n  { threshold: 0.95, level: 'critical', message: 'Budget at 95% — stopping workflows' },\n  { threshold: 0.8, level: 'warning', message: 'Budget at 80%' },\n  { threshold: 0.5, level: 'info', message: 'Half of daily budget used' },\n];\nconst providers = [\n  {\n    provider: 'anthropic',\n    used: Number(anthropic.totalCost ?? 0),\n    budget: Number.parseFloat($env.ANTHROPIC_DAILY_BUDGET_USD || '1.0'),\n  },\n  {\n    provider: 'openai',\n    used: Number(openai.totalCost ?? 0),\n    budget: Number.parseFloat($env.OPENAI_DAILY_BUDGET_USD || '2.0'),\n  },\n];\nfor (const item of providers) {\n  if (!Number.isFinite(item.budget) || item.budget <= 0) continue;\n  const percentage = (item.used / item.budget) * 100;\n  for (const rule of thresholds) {\n    if (item.used >= item.budget * rule.threshold) {\n      alerts.push({\n        provider: item.provider,\n        level: rule.level,\n        message: rule.message,\n        used: item.used,\n        budget: item.budget,\n        percentage,\n        shouldDeactivate: rule.level === 'critical' && rule.threshold >= 0.95,\n        alertType: 'budget',\n      });\n      break;\n    }\n  }\n}\nconst lastPublished = publishedPosts[0]?.publishedAt;\nif (typeof lastPublished === 'string' && lastPublished.length > 0) {\n  const hoursSinceLastPublish = (Date.now() - new Date(lastPublished).getTime()) / 3600000;\n  const currentHour = new Date().getUTCHours();\n  const isWorkingHours = currentHour >= 8 && currentHour <= 22;\n  if (hoursSinceLastPublish > 6 && isWorkingHours) {\n    alerts.push({\n      provider: 'system',\n      level: 'warning',\n      message: 'Dead man switch: no posts published in 6+ hours',\n      used: hoursSinceLastPublish,\n      budget: 6,\n      percentage: (hoursSinceLastPublish / 6) * 100,\n      shouldDeactivate: false,\n      alertType: 'dead_man_switch',\n      lastPublished,\n    });\n  }\n}\nif (alerts.length === 0) {\n  console.log('No budget or dead-man alerts to report.');\n  return [];\n}\nreturn alerts.map((alert) => ({ json: alert }));"
+      }
+    },
+    {
+      "id": "ac9e5f0f-91cc-4868-849e-441db4fee22c",
+      "name": "Split Alerts",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1340,
+        220
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "f4231d89-af36-4aca-ac74-823eac699b32",
+      "name": "Route Alert Level",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1560,
+        220
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.level === 'critical' ? 2 : $json.level === 'warning' ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "46bf1990-43f4-423d-a9d0-5b775b0f9d4a",
+      "name": "Send Telegram Message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `${$json.level === 'critical' ? '🚨' : $json.level === 'warning' ? '⚠️' : 'ℹ️'} *FB Automation Budget Alert*\\n\\n${$json.message}\\n\\nProvider: ${$json.provider}\\nUsed: $${Number($json.used).toFixed(4)} / $${Number($json.budget).toFixed(4)}\\nPercentage: ${Number($json.percentage).toFixed(1)}%\\nTime: ${$now}`, parse_mode: 'Markdown' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "609a700c-4aaa-43d9-a902-08a0d8954c89",
+      "name": "List Active Workflows",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        380
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://localhost:5678/api/v1/workflows",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-N8N-API-KEY",
+              "value": "={{ $env.N8N_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "aaa870da-5cc3-436f-97b8-b79a75c3fa1a",
+      "name": "Extract Active Workflows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        380
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const payload = $input.first().json;\nconst rawWorkflows = Array.isArray(payload) ? payload : Array.isArray(payload?.data) ? payload.data : [];\nreturn rawWorkflows\n  .filter((workflow) => workflow?.active === true && workflow?.name !== 'Budget Monitor')\n  .map((workflow) => ({ json: workflow }));"
+      }
+    },
+    {
+      "id": "9232d005-1d43-406e-97a9-308ad054b0e2",
+      "name": "Split Workflows",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2220,
+        380
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "9afedef6-eedf-4d48-81b4-203ba874ed3e",
+      "name": "Prepare Deactivation Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        380
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const workflow = $input.item.json;\nreturn {\n  json: {\n    id: workflow.id,\n    body: {\n      ...workflow,\n      active: false,\n    },\n  },\n};"
+      }
+    },
+    {
+      "id": "709dbc8c-9543-4c69-85d6-99f639b5906d",
+      "name": "Deactivate Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        380
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'http://localhost:5678/api/v1/workflows/' + $json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-N8N-API-KEY",
+              "value": "={{ $env.N8N_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.body }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Anthropic Daily Total",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Anthropic Daily Total": {
+      "main": [
+        [
+          {
+            "node": "Get OpenAI Daily Total",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get OpenAI Daily Total": {
+      "main": [
+        [
+          {
+            "node": "Get Last Published Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Last Published Post": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Budgets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Budgets": {
+      "main": [
+        [
+          {
+            "node": "Split Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Alerts": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Route Alert Level",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Alert Level": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Telegram Message",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "List Active Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "Split Alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Active Workflows": {
+      "main": [
+        [
+          {
+            "node": "Extract Active Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Active Workflows": {
+      "main": [
+        [
+          {
+            "node": "Split Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Workflows": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Deactivation Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Deactivation Payload": {
+      "main": [
+        [
+          {
+            "node": "Deactivate Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deactivate Workflow": {
+      "main": [
+        [
+          {
+            "node": "Split Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split Workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

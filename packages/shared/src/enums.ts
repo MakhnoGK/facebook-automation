@@ -65,7 +65,11 @@ export enum WorkflowRunStatus {
   /** Workflow is currently executing. */
   RUNNING = 'running',
   /** Workflow finished without errors. */
-  SUCCESS = 'success',
+  COMPLETED = 'completed',
+  /** Workflow paused because a configured budget threshold was reached. */
+  BUDGET_PAUSED = 'budget_paused',
+  /** Workflow paused because an external/system error requires intervention. */
+  ERROR_PAUSED = 'error_paused',
   /** Workflow finished with one or more errors. */
   FAILED = 'failed',
   /** Workflow was cancelled before completion. */
@@ -76,12 +80,14 @@ export enum WorkflowRunStatus {
  * Fine-grained status of a single operation within a workflow run.
  */
 export enum WorkflowOperationStatus {
+  /** Operation is currently running. */
+  RUNNING = 'running',
   /** Operation completed successfully. */
-  SUCCESS = 'success',
-  /** Operation was skipped (e.g. duplicate content, budget guard). */
-  SKIPPED = 'skipped',
+  COMPLETED = 'completed',
   /** Operation failed with an error. */
   FAILED = 'failed',
+  /** Operation was cancelled before completion. */
+  CANCELLED = 'cancelled',
 }
 
 /**
