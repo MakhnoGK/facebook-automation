@@ -42,11 +42,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         error = exception.name;
       }
     } else if (exception instanceof Error) {
-      this.logger.error(
-        `Unhandled exception: ${exception.message}`,
-        exception.stack,
-        GlobalExceptionFilter.name,
-      );
+      message = exception.message;
+      error = exception.name;
+    }
+
+    if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
+      const context = `[${request.method}] ${request.originalUrl} -> ${status}`;
+      const details = Array.isArray(message) ? message.join(', ') : message;
+      const stack = exception instanceof Error ? exception.stack : undefined;
+      this.logger.error(`${context} ${details}`, stack, GlobalExceptionFilter.name);
     }
 
     const body: ErrorResponse = {
@@ -54,7 +58,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       message,
       error,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: request.originalUrl,
     };
 
     response.status(status).json(body);

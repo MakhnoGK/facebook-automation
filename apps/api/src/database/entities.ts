@@ -1,0 +1,15 @@
+import { PostAnalyticsEntity } from '../modules/analytics/entities/post-analytics.entity';
+import { ApiUsageEntity } from '../modules/api-usage/entities/api-usage.entity';
+import { CommentEntity } from '../modules/comments/entities/comment.entity';
+import { PostEntity } from '../modules/posts/entities/post.entity';
+import { WorkflowOperationEntity } from '../modules/workflows/entities/workflow-operation.entity';
+import { WorkflowRunEntity } from '../modules/workflows/entities/workflow-run.entity';
+
+export const API_ENTITIES = [
+  PostEntity,
+  CommentEntity,
+  ApiUsageEntity,
+  WorkflowRunEntity,
+  WorkflowOperationEntity,
+  PostAnalyticsEntity,
+] as const;
