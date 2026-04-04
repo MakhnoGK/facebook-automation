@@ -1,5 +1,11 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
-import { createDatabaseOptions } from './database-options';
+import {
+  createDatabaseConfigFromEnvironment,
+  createDatabaseOptions,
+} from './database-options';
 
-export default new DataSource(createDatabaseOptions(process.env));
+const databaseConfig = createDatabaseConfigFromEnvironment(process.env);
+const nodeEnv = process.env['NODE_ENV'] ?? 'development';
+
+export default new DataSource(createDatabaseOptions(databaseConfig, nodeEnv));

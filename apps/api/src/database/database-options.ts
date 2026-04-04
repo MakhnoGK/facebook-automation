@@ -1,4 +1,6 @@
 import type { DataSourceOptions } from 'typeorm';
+import type { DatabaseConfig } from '../config/database.config';
+import { API_ENTITIES } from './entities';
 
 const DEFAULT_DATABASE_PORT = 5432;
 const DEFAULT_DATABASE_NAME = 'facebook_automation';
@@ -17,16 +19,27 @@ const parseDatabasePort = (value: string | undefined): number => {
 };
 
 export const createDatabaseOptions = (
-  environment: NodeJS.ProcessEnv,
+  databaseConfig: DatabaseConfig,
+  nodeEnv = 'development',
 ): DataSourceOptions => ({
   type: 'postgres',
-  host: environment['DATABASE_HOST'] ?? DEFAULT_DATABASE_HOST,
-  port: parseDatabasePort(environment['DATABASE_PORT']),
-  username: environment['DATABASE_USER'] ?? DEFAULT_DATABASE_USER,
-  password: environment['DATABASE_PASSWORD'] ?? DEFAULT_DATABASE_PASSWORD,
-  database: environment['DATABASE_NAME'] ?? DEFAULT_DATABASE_NAME,
-  entities: [__dirname + '/../**/*.entity{.ts,.js}'],
+  host: databaseConfig.host,
+  port: databaseConfig.port,
+  username: databaseConfig.user,
+  password: databaseConfig.password,
+  database: databaseConfig.name,
+  entities: [...API_ENTITIES],
   migrations: [__dirname + '/migrations/*{.ts,.js}'],
   synchronize: false,
-  logging: environment['NODE_ENV'] === 'development',
+  logging: nodeEnv === 'development',
+});
+
+export const createDatabaseConfigFromEnvironment = (
+  environment: NodeJS.ProcessEnv,
+): DatabaseConfig => ({
+  host: environment['DATABASE_HOST'] ?? DEFAULT_DATABASE_HOST,
+  port: parseDatabasePort(environment['DATABASE_PORT']),
+  user: environment['DATABASE_USER'] ?? DEFAULT_DATABASE_USER,
+  password: environment['DATABASE_PASSWORD'] ?? DEFAULT_DATABASE_PASSWORD,
+  name: environment['DATABASE_NAME'] ?? DEFAULT_DATABASE_NAME,
 });

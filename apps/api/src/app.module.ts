@@ -2,9 +2,22 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
+import * as Joi from 'joi';
 import { resolve } from 'node:path';
 import { appConfig } from './config/app.config';
+import type { AppConfig } from './config/app.config';
+import type { DatabaseConfig } from './config/database.config';
 import { databaseConfig } from './config/database.config';
+import { createDatabaseOptions } from './database/database-options';
+import { AiModule } from './modules/ai/ai.module';
+import { AnalyticsModule } from './modules/analytics/analytics.module';
+import { ApiUsageModule } from './modules/api-usage/api-usage.module';
+import { CommentsModule } from './modules/comments/comments.module';
+import { FacebookModule } from './modules/facebook/facebook.module';
+import { NewsCollectorModule } from './modules/news-collector/news-collector.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PostsModule } from './modules/posts/posts.module';
+import { WorkflowsModule } from './modules/workflows/workflows.module';
 
 const repoRoot = resolve(process.cwd(), '../..');
 
@@ -21,12 +34,43 @@ const repoRoot = resolve(process.cwd(), '../..');
         resolve(process.cwd(), '.env.prod'),
         resolve(process.cwd(), '.env'),
       ],
+      validationSchema: Joi.object({
+        NODE_ENV: Joi.string()
+          .valid('development', 'test', 'production')
+          .default('development'),
+        PORT: Joi.number().integer().port().default(3001),
+        JWT_SECRET: Joi.string().min(1).required(),
+        JWT_EXPIRES_IN: Joi.string().min(1).default('7d'),
+        DATABASE_HOST: Joi.string().hostname().default('localhost'),
+        DATABASE_PORT: Joi.number().integer().port().default(5432),
+        DATABASE_USER: Joi.string().min(1).default('postgres'),
+        DATABASE_PASSWORD: Joi.string().allow('').default('password'),
+        DATABASE_NAME: Joi.string().min(1).default('facebook_automation'),
+      }),
+      validationOptions: {
+        abortEarly: false,
+      },
     }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (config: ConfigService): TypeOrmModuleOptions =>
-        config.get<TypeOrmModuleOptions>('database') ?? {},
+      useFactory: (
+        config: ConfigService<{ app: AppConfig; database: DatabaseConfig }, true>,
+      ): TypeOrmModuleOptions => {
+        const app = config.get('app', { infer: true });
+        const database = config.get('database', { infer: true });
+
+        return createDatabaseOptions(database, app.nodeEnv);
+      },
     }),
+    PostsModule,
+    CommentsModule,
+    WorkflowsModule,
+    AnalyticsModule,
+    ApiUsageModule,
+    FacebookModule,
+    AiModule,
+    NotificationsModule,
+    NewsCollectorModule,
   ],
 })
 export class AppModule {}

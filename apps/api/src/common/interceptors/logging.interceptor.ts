@@ -5,9 +5,9 @@ import {
   Logger,
   NestInterceptor,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { Observable } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { finalize } from 'rxjs/operators';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -15,13 +15,17 @@ export class LoggingInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<Request>();
-    const { method, url } = request;
+    const response = context.switchToHttp().getResponse<Response>();
+    const { method } = request;
+    const path = request.originalUrl;
     const start = Date.now();
 
     return next.handle().pipe(
-      tap(() => {
+      finalize(() => {
         const duration = Date.now() - start;
-        this.logger.log(`${method} ${url} — ${duration}ms`);
+        this.logger.log(
+          `[${method}] ${path} → ${response.statusCode} (${duration}ms)`,
+        );
       }),
     );
   }

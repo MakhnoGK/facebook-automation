@@ -11,7 +11,9 @@
     "build": "turbo run build",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "clean": "turbo run clean && rm -rf node_modules"
+    "clean": "turbo run clean && rm -rf node_modules",
+    "db:migrate:local": "pnpm -C apps/api migrate:local",
+    "db:migrate:local:revert": "pnpm -C apps/api migrate:local:revert"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^7.0.0",

@@ -24,7 +24,7 @@ async function bootstrap(): Promise<void> {
   const port = config?.port ?? 3000;
 
   await app.listen(port);
-  logger.log(`API running on http://localhost:${port}/api`);
+  logger.log(`Application is running on port ${port}`);
 }
 
 bootstrap().catch((err: unknown) => {
