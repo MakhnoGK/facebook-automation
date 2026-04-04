@@ -62,6 +62,9 @@ services:
       DB_TYPE: sqlite
       N8N_RUNNERS_ENABLED: 'true'
       WEBHOOK_URL: ${N8N_WEBHOOK_URL}
+      NESTJS_API_URL: http://api:3001
+      NESTJS_API_KEY: ${INTERNAL_API_KEY}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
     volumes:
       - n8n_prod_data:/home/node/.n8n
       - n8n_prod_workflows:/workflows
