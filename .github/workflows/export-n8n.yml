@@ -1,0 +1,60 @@
+name: Export n8n Workflows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export:
+    name: Export n8n workflows to git
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+
+      - name: Wait for Tailscale peer
+        run: tailscale ping --c 5 ${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }}
+
+      - name: Load SSH key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Add server to known hosts
+        run: |
+          ssh-keyscan -H ${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }} >> ~/.ssh/known_hosts
+
+      - name: Export workflows from n8n container to host temp dir
+        run: |
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }} "
+            set -e
+            cd ${{ secrets.SSH_HOST_PATH }}
+            docker compose -f docker-compose.prod.yml exec -T n8n \
+              sh -c 'rm -rf /tmp/n8n-export && mkdir -p /tmp/n8n-export && n8n export:workflow --all --output=/tmp/n8n-export/'
+            mkdir -p /tmp/n8n-export
+            CONTAINER_ID=\$(docker compose -f docker-compose.prod.yml ps -q n8n)
+            docker cp \"\${CONTAINER_ID}:/tmp/n8n-export/.\" /tmp/n8n-export/
+          "
+
+      - name: Copy exported workflows to runner
+        run: |
+          scp -r \
+            ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }}:/tmp/n8n-export/. \
+            ./n8n-workflows/
+
+      - name: Commit and push if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add n8n-workflows/
+          if git diff --cached --quiet; then
+            echo "No workflow changes to commit"
+          else
+            git commit -m "chore: export n8n workflows [skip ci]"
+            git push
+          fi
