@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 
 const { spawnSync } = require('node:child_process');
+const { existsSync } = require('node:fs');
 const { resolve } = require('node:path');
 
 const appRoot = resolve(__dirname, '..');
 const repoRoot = resolve(appRoot, '..', '..');
 const argumentsList = process.argv.slice(2).filter((argument) => argument !== '--');
+const defaultDataSourcePath = 'dist/database/data-source.js';
+const commandName = argumentsList[0];
 
 const runCommand = (command, commandArguments, currentWorkingDirectory) => {
   const result = spawnSync(command, commandArguments, {
@@ -32,18 +35,36 @@ const readMigrationName = (commandArguments) => {
   return null;
 };
 
+const shouldStripDataSourceArgument = (argument, index, commandArguments) =>
+  argument === '-d' ||
+  argument === '--dataSource' ||
+  commandArguments[index - 1] === '-d' ||
+  commandArguments[index - 1] === '--dataSource';
+
 const cleanedArguments = argumentsList.filter(
   (argument, index, commandArguments) =>
     !(
       argument === '-n' ||
       argument === '--name' ||
       commandArguments[index - 1] === '-n' ||
-      commandArguments[index - 1] === '--name'
+      commandArguments[index - 1] === '--name' ||
+      shouldStripDataSourceArgument(argument, index, commandArguments)
     ),
 );
 
-runCommand('pnpm', ['--filter', '@facebook-automation/shared', 'build'], repoRoot);
-runCommand('pnpm', ['build'], appRoot);
+const ensureCompiledArtifacts = () => {
+  runCommand('pnpm', ['--filter', '@facebook-automation/shared', 'build'], repoRoot);
+  runCommand('pnpm', ['build'], appRoot);
+};
+
+if (commandName === 'migration:generate') {
+  ensureCompiledArtifacts();
+} else if (!existsSync(resolve(appRoot, defaultDataSourcePath))) {
+  console.error(
+    `Compiled data source not found at ${defaultDataSourcePath}. Run "pnpm build" first.`,
+  );
+  process.exit(1);
+}
 
 if (cleanedArguments[0] === 'migration:generate') {
   const migrationName = readMigrationName(argumentsList);
@@ -59,7 +80,7 @@ if (cleanedArguments[0] === 'migration:generate') {
       'exec',
       'typeorm',
       '-d',
-      'dist/database/data-source.js',
+      defaultDataSourcePath,
       'migration:generate',
       `src/database/migrations/${migrationName}`,
       ...cleanedArguments.slice(1),
@@ -72,6 +93,6 @@ if (cleanedArguments[0] === 'migration:generate') {
 
 runCommand(
   'pnpm',
-  ['exec', 'typeorm', '-d', 'dist/database/data-source.js', ...cleanedArguments],
+  ['exec', 'typeorm', '-d', defaultDataSourcePath, ...cleanedArguments],
   appRoot,
 );
