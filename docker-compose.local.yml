@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_local_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: facebook-automation-api:local
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: development
+    ports:
+      - '3001:3001'
+    working_dir: /workspace
+    env_file:
+      - .env.local
+    environment:
+      PORT: 3001
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_NAME: ${POSTGRES_DB}
+    volumes:
+      - .:/workspace
+      - pnpm_store:/pnpm/store
+      - workspace_node_modules:/workspace/node_modules
+      - api_node_modules:/workspace/apps/api/node_modules
+      - admin_node_modules:/workspace/apps/admin/node_modules
+      - shared_node_modules:/workspace/packages/shared/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  admin:
+    image: facebook-automation-admin:local
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      target: development
+    ports:
+      - '5173:5173'
+    working_dir: /workspace
+    environment:
+      VITE_API_PROXY_TARGET: http://api:3001
+      CHOKIDAR_USEPOLLING: 'true'
+    volumes:
+      - .:/workspace
+      - pnpm_store:/pnpm/store
+      - workspace_node_modules:/workspace/node_modules
+      - api_node_modules:/workspace/apps/api/node_modules
+      - admin_node_modules:/workspace/apps/admin/node_modules
+      - shared_node_modules:/workspace/packages/shared/node_modules
+    depends_on:
+      - api
+
+  n8n:
+    image: n8nio/n8n:latest
+    ports:
+      - '5678:5678'
+    environment:
+      DB_TYPE: sqlite
+      N8N_RUNNERS_ENABLED: 'true'
+      WEBHOOK_URL: http://localhost:5678
+    volumes:
+      - n8n_local_data:/home/node/.n8n
+      - ./n8n-workflows:/workflows
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_local_data:
+  n8n_local_data:
+  pnpm_store:
+  workspace_node_modules:
+  api_node_modules:
+  admin_node_modules:
+  shared_node_modules:

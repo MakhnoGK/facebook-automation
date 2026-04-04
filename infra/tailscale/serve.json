@@ -1,0 +1,10 @@
+{
+  "version": "0.0.1",
+  "services": {
+    "svc:facebook-admin": {
+      "endpoints": {
+        "tcp:443": "http://localhost:8080"
+      }
+    }
+  }
+}
