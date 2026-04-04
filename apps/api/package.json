@@ -8,7 +8,9 @@
     "start": "node dist/main",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "seed": "pnpm --filter @facebook-automation/shared build && pnpm build && node dist/database/seeds/dev.seed.js",
+    "typeorm": "node ./scripts/typeorm-cli.js"
   },
   "dependencies": {
     "@facebook-automation/shared": "workspace:*",
