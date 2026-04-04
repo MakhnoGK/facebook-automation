@@ -68,24 +68,6 @@ services:
       - default
       - internal
 
-  tailscale:
-    image: tailscale/tailscale:latest
-    restart: unless-stopped
-    hostname: facebook-automation
-    network_mode: host
-    cap_add:
-      - NET_ADMIN
-      - NET_RAW
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    environment:
-      TS_AUTHKEY: ${TS_AUTHKEY}
-      TS_STATE_DIR: /var/lib/tailscale
-      TS_SERVE_CONFIG: /config/serve.json
-    volumes:
-      - tailscale_state:/var/lib/tailscale
-      - ./infra/tailscale:/config:ro
-
 networks:
   internal:
     driver: bridge
@@ -95,4 +77,3 @@ volumes:
   postgres_prod_data:
   n8n_prod_data:
   n8n_prod_workflows:
-  tailscale_state:
