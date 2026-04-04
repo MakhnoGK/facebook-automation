@@ -19,4 +19,4 @@ cd "${PROJECT_ROOT}"
 
 git pull origin main
 sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' up --build -d"
-sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' exec -T api pnpm typeorm migration:run -d dist/database/data-source.js"
+sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' exec -T api pnpm typeorm migration:run"
