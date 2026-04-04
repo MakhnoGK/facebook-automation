@@ -29,17 +29,22 @@ jobs:
         run: |
           ssh-keyscan -H ${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }} >> ~/.ssh/known_hosts
 
-      - name: Export workflows from n8n container
+      - name: Export workflows from n8n container to host temp dir
         run: |
-          ssh ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }} \
-            "cd ${{ secrets.SSH_HOST_PATH }} && \
-             docker compose -f docker-compose.prod.yml exec -T n8n \
-               n8n export:workflow --all --output=/workflows/"
+          ssh ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }} "
+            set -e
+            cd ${{ secrets.SSH_HOST_PATH }}
+            docker compose -f docker-compose.prod.yml exec -T n8n \
+              sh -c 'rm -rf /tmp/n8n-export && mkdir -p /tmp/n8n-export && n8n export:workflow --all --output=/tmp/n8n-export/'
+            mkdir -p /tmp/n8n-export
+            CONTAINER_ID=\$(docker compose -f docker-compose.prod.yml ps -q n8n)
+            docker cp \"\${CONTAINER_ID}:/tmp/n8n-export/.\" /tmp/n8n-export/
+          "
 
       - name: Copy exported workflows to runner
         run: |
           scp -r \
-            ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }}:${{ secrets.SSH_HOST_PATH }}/n8n-workflows/. \
+            ${{ secrets.SSH_USER }}@${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }}:/tmp/n8n-export/. \
             ./n8n-workflows/
 
       - name: Commit and push if changed
