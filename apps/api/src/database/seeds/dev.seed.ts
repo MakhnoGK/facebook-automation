@@ -37,7 +37,7 @@ const samplePosts: SeedPostRow[] = [
     sourceTitle: 'A new compact fusion benchmark for scientific reasoning',
     sourceName: PostSourceName.ARXIV,
     rawContent: 'Researchers proposed a benchmark for evaluating compact models on scientific reasoning tasks.',
-    status: PostStatus.PENDING,
+    status: PostStatus.DRAFT,
   },
   {
     sourceUrl: 'https://news.ycombinator.com/item?id=40000001',

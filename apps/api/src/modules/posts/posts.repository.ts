@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { PostEntity, PostSourceName } from './entities/post.entity';
 import { PostFiltersDto } from './dto/post-filters.dto';
+import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 
 @Injectable()
 export class PostsRepository {
@@ -16,6 +17,10 @@ export class PostsRepository {
     return this.postRepository.findOne({ where: { sourceUrl: url } });
   }
 
+  async findById(id: number): Promise<PostEntity | null> {
+    return this.postRepository.findOne({ where: { id } });
+  }
+
   async create(dto: CreateRawPostDto): Promise<PostEntity> {
     const post = this.postRepository.create({
       sourceUrl: dto.sourceUrl,
@@ -23,12 +28,38 @@ export class PostsRepository {
       sourceName: dto.sourceName as PostSourceName,
       rawContent: dto.rawContent,
       publishedAt: new Date(dto.publishedAt),
-      status: PostStatus.PENDING,
+      status: PostStatus.DRAFT,
     });
     return this.postRepository.save(post);
   }
 
-  findAll(_filters: PostFiltersDto): Promise<PostEntity[]> {
-    return Promise.resolve([]);
+  async findAll(filters: PostFiltersDto): Promise<PostEntity[]> {
+    const query = this.postRepository
+      .createQueryBuilder('post')
+      .orderBy('post.created_at', 'ASC')
+      .take(filters.limit ?? 20);
+
+    if (filters.status) {
+      query.where('post.status = :status', { status: filters.status });
+    }
+
+    return query.getMany();
+  }
+
+  async save(post: PostEntity): Promise<PostEntity> {
+    return this.postRepository.save(post);
+  }
+
+  async updateGenerated(
+    post: PostEntity,
+    dto: UpdateGeneratedPostDto,
+  ): Promise<PostEntity> {
+    const updatedPost = this.postRepository.merge(post, {
+      generatedText: dto.generatedText,
+      imagePrompt: dto.imagePrompt,
+      status: PostStatus.GENERATED,
+    });
+
+    return this.postRepository.save(updatedPost);
   }
 }

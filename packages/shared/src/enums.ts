@@ -4,8 +4,12 @@
 export enum PostStatus {
   /** Post has been collected from a news source and is awaiting AI processing. */
   PENDING = 'pending',
+  /** Post is ready for content generation. */
+  DRAFT = 'draft',
   /** AI is currently rewriting/scoring the post. */
   PROCESSING = 'processing',
+  /** AI-generated content is available for downstream moderation/scoring. */
+  GENERATED = 'generated',
   /** Post has been processed and is awaiting human review. */
   REVIEW = 'review',
   /** Post has been approved by a human moderator and is scheduled for publishing. */

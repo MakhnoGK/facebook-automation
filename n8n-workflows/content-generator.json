@@ -1,0 +1,494 @@
+{
+  "id": "7f84f4d1-a52e-4c65-8c38-4b35d8fb7ac1",
+  "name": "Content Generator",
+  "nodes": [
+    {
+      "id": "0eac0c28-f4ea-4c59-8d8e-0a5e2d6a90e0",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "450d0c4b-5d0f-4e54-9b1b-a4d35c98909e",
+      "name": "Fetch Draft Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts?status=draft&limit=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "63ed4f27-d885-4534-9730-b6bf34d866f4",
+      "name": "Extract Draft Posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No draft posts found for content generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+      }
+    },
+    {
+      "id": "ca8e1792-e59f-4db4-92fb-28fae5c0040f",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "b5704e7d-12a7-45f3-b3d0-29afef952907",
+      "name": "Check Daily Budget",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage/daily-total?provider=anthropic",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "33fb94fb-5ee5-4ce6-a355-1d1f5fd5465b",
+      "name": "Evaluate Daily Budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.ANTHROPIC_DAILY_BUDGET_USD || '1.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily Anthropic budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return [];\n}\nreturn {\n  json: {\n    ...post,\n    anthropicDailyCost: totalCost,\n    anthropicDailyBudget: budget,\n  },\n};"
+      }
+    },
+    {
+      "id": "d9f2660d-ca5d-4f85-8f3d-acacb328a35b",
+      "name": "Claude API Rewrite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for DALL-E 3 that visually represents this article.\\nThe image prompt should be in English, detailed, in style: 'editorial illustration, flat design, tech/science theme'.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ec7452fa-e5a4-485a-aa5f-53f19767e75e",
+      "name": "Parse Claude Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconst originalPost = $('Evaluate Daily Budget').item.json;\nconst postId = originalPost.id;\nif (source.statusCode === 429) {\n  console.warn(`Anthropic rate limit reached, stopping workflow | postId=${postId}`);\n  return [];\n}\nif (source.error || (typeof source.statusCode === 'number' && source.statusCode >= 400)) {\n  throw new Error(`Claude API request failed for post ${postId}: ${JSON.stringify(source)}`);\n}\nconst textBlock = Array.isArray(source.content)\n  ? source.content.find((entry) => entry?.type === 'text')\n  : null;\nconst rawText = typeof textBlock?.text === 'string' ? textBlock.text.trim() : '';\nconst normalizedText = rawText\n  .replace(/^```json\\s*/i, '')\n  .replace(/^```\\s*/i, '')\n  .replace(/```$/i, '')\n  .trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(normalizedText);\n} catch (error) {\n  return {\n    json: {\n      postId,\n      parseError: true,\n      errorMessage: error instanceof Error ? error.message : 'Invalid Claude JSON response',\n      rawResponse: rawText,\n    },\n  };\n}\nconst postText = typeof parsed.postText === 'string' ? parsed.postText.trim() : '';\nconst imagePrompt = typeof parsed.imagePrompt === 'string' ? parsed.imagePrompt.trim() : '';\nif (!postText || !imagePrompt) {\n  return {\n    json: {\n      postId,\n      parseError: true,\n      errorMessage: 'Claude response did not include postText and imagePrompt',\n      rawResponse: rawText,\n    },\n  };\n}\nconst inputTokens = Number(source.usage?.input_tokens ?? 0);\nconst outputTokens = Number(source.usage?.output_tokens ?? 0);\nconst inputCost = (inputTokens / 1000000) * 3.0;\nconst outputCost = (outputTokens / 1000000) * 15.0;\nconst totalCost = Number((inputCost + outputCost).toFixed(6));\nreturn {\n  json: {\n    postId,\n    postText,\n    imagePrompt,\n    inputTokens,\n    outputTokens,\n    totalCost,\n    parseError: false,\n  },\n};"
+      }
+    },
+    {
+      "id": "50f35e0f-5997-4e39-8bd7-fc4a257f7500",
+      "name": "If Parse Error",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.parseError === true }}",
+              "operation": "true"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c83d2bd7-3984-4988-b6e5-e45fe8a5a8ba",
+      "name": "Reset Post To Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        180
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'draft' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "42d2d4d7-170b-4ff4-b88a-56c29959f1ff",
+      "name": "Log Invalid JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        180
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "console.error(`Claude returned invalid JSON for post ${$json.id ?? $json.postId ?? 'unknown'}. Post reset to draft.`);\nreturn { json: $input.item.json };"
+      }
+    },
+    {
+      "id": "c2574cc6-fd1d-4754-9ffe-f6e181e50074",
+      "name": "Record API Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'rewrite', inputTokens: $json.inputTokens, outputTokens: $json.outputTokens, costUsd: $json.totalCost, postId: $json.postId } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "6d4dc0d7-f980-4b16-b4f6-b53064bc2fd2",
+      "name": "Update Generated Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        420
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Parse Claude Response').item.json.postId }}/generated",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { generatedText: $('Parse Claude Response').item.json.postText, imagePrompt: $('Parse Claude Response').item.json.imagePrompt } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "76f313cb-8bd6-4f3a-a57b-a304d28f2663",
+      "name": "Log Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const parsed = $('Parse Claude Response').item.json;\nconst preview = (parsed.postText || '').slice(0, 100).replace(/\\s+/g, ' ');\nconsole.log(`Generated post | postId=${parsed.postId} | costUsd=${parsed.totalCost.toFixed(6)} | preview=${preview}`);\nreturn { json: $input.item.json };"
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Draft Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Draft Posts": {
+      "main": [
+        [
+          {
+            "node": "Extract Draft Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Draft Posts": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Check Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Claude API Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API Rewrite": {
+      "main": [
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Claude Response": {
+      "main": [
+        [
+          {
+            "node": "If Parse Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Parse Error": {
+      "main": [
+        [
+          {
+            "node": "Record API Usage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reset Post To Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Post To Draft": {
+      "main": [
+        [
+          {
+            "node": "Log Invalid JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Invalid JSON": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record API Usage": {
+      "main": [
+        [
+          {
+            "node": "Update Generated Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Generated Post": {
+      "main": [
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Result": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

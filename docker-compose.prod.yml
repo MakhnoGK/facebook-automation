@@ -64,6 +64,9 @@ services:
       WEBHOOK_URL: ${N8N_WEBHOOK_URL}
       NESTJS_API_URL: http://api:3001
       NESTJS_API_KEY: ${INTERNAL_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
+      ANTHROPIC_DAILY_BUDGET_USD: ${ANTHROPIC_DAILY_BUDGET_USD:-1.0}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
     volumes:
       - n8n_prod_data:/home/node/.n8n

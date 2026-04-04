@@ -14,8 +14,4 @@ export class ApiUsageService {
   async getDailyTotal(provider: string): Promise<number> {
     return this.apiUsageRepository.getDailyTotal(provider);
   }
-
-  async getMonthlyTotal(provider: string): Promise<number> {
-    return this.apiUsageRepository.getMonthlyTotal(provider);
-  }
 }
