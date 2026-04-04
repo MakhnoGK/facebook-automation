@@ -19,9 +19,6 @@ jobs:
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
 
-      - name: Wait for Tailscale peer
-        run: tailscale ping --c 5 ${{ secrets.HOME_SERVER_TAILSCALE_HOSTNAME }}
-
       - name: Load SSH key
         uses: webfactory/ssh-agent@v0.9.0
         with:
