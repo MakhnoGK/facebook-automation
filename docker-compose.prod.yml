@@ -38,7 +38,7 @@ services:
     networks:
       - internal
     ports:
-      - '127.0.0.1:3001:3001'
+      - '3001:3001'
 
   admin:
     image: facebook-automation-admin:prod
@@ -52,7 +52,7 @@ services:
     networks:
       - internal
     ports:
-      - '127.0.0.1:8080:80'
+      - '8080:80'
 
   n8n:
     image: n8nio/n8n:latest
