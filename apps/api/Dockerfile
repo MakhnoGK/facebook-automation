@@ -21,7 +21,7 @@ COPY --from=dependencies /workspace/apps/admin/node_modules /workspace/apps/admi
 COPY --from=dependencies /workspace/packages/shared/node_modules /workspace/packages/shared/node_modules
 COPY . .
 EXPOSE 3001
-CMD ["pnpm", "turbo", "run", "dev", "--filter=@facebook-automation/api"]
+CMD ["sh", "-c", "pnpm install --frozen-lockfile && pnpm turbo run dev --filter=@facebook-automation/api"]
 
 FROM base AS builder
 COPY --from=dependencies /pnpm /pnpm

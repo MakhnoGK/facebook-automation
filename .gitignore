@@ -48,3 +48,6 @@ Thumbs.db
 
 # Vite
 .vite/
+
+# PNPM
+.pnpm-store

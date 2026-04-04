@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
-import * as Joi from 'joi';
+import Joi from 'joi';
 import { resolve } from 'node:path';
 import { appConfig } from './config/app.config';
 import type { AppConfig } from './config/app.config';
