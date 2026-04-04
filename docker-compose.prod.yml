@@ -37,6 +37,7 @@ services:
         condition: service_healthy
     networks:
       - internal
+      - proxy
     ports:
       - '3001:3001'
 
@@ -50,7 +51,7 @@ services:
     depends_on:
       - api
     networks:
-      - internal
+      - proxy
     ports:
       - '8080:80'
 
@@ -72,6 +73,8 @@ networks:
   internal:
     driver: bridge
     internal: true
+  proxy:
+    driver: bridge
 
 volumes:
   postgres_prod_data:
