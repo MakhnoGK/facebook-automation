@@ -13,29 +13,54 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { CreateRawPostDto } from '@facebook-automation/shared';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { FindPostsResponseDto } from './dto/find-posts-response.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
+import { PostStatsDto } from './dto/post-stats.dto';
+import { RejectPostDto } from './dto/reject-post.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
+import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
-import { UpdatePostStatusDto } from './dto/update-post-status.dto';
-import type { PostEntity } from './entities/post.entity';
+import { PostEntity } from './entities/post.entity';
 import { PostsService } from './posts.service';
 
+@ApiTags('posts')
+@ApiBearerAuth()
 @Controller('posts')
+@UseGuards(ApiKeyGuard)
 export class PostsController {
   constructor(private readonly postsService: PostsService) {}
 
   @Get()
-  @UseGuards(ApiKeyGuard)
-  async findAll(@Query() filters: PostFiltersDto): Promise<PostEntity[]> {
+  @ApiOperation({ summary: 'List posts for the moderation queue' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Paginated posts list returned successfully',
+    type: FindPostsResponseDto,
+  })
+  async findAll(@Query() filters: PostFiltersDto): Promise<FindPostsResponseDto> {
     return this.postsService.findAll(filters);
   }
 
   @Post('raw')
-  @UseGuards(ApiKeyGuard)
+  @ApiOperation({ summary: 'Ingest a raw source post into the pipeline' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Post ingested successfully',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Duplicate source URL detected and existing post returned',
+  })
   @HttpCode(HttpStatus.CREATED)
   async ingestRawPost(
     @Body() dto: CreateRawPostDto,
@@ -48,8 +73,39 @@ export class PostsController {
     return result;
   }
 
+  @Get('stats')
+  @ApiOperation({ summary: 'Get moderation queue statistics' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Moderation statistics returned successfully',
+    type: PostStatsDto,
+  })
+  async getStats(): Promise<PostStatsDto> {
+    return this.postsService.getStats();
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a single post by id' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post returned successfully',
+    type: PostEntity,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Post was not found',
+  })
+  async findById(@Param('id', ParseIntPipe) id: number): Promise<PostEntity> {
+    return this.postsService.findById(id);
+  }
+
   @Patch(':id/generated')
-  @UseGuards(ApiKeyGuard)
+  @ApiOperation({ summary: 'Store AI-generated text and image prompt for a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Generated content updated successfully',
+    type: PostEntity,
+  })
   async updateGenerated(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateGeneratedPostDto,
@@ -57,17 +113,78 @@ export class PostsController {
     return this.postsService.updateGenerated(id, dto);
   }
 
-  @Patch(':id')
-  @UseGuards(ApiKeyGuard)
-  async updateStatus(
+  @Patch(':id/approve')
+  @ApiOperation({ summary: 'Approve a post for publishing' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post approved successfully',
+    type: PostEntity,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Post is not in pending_review status',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Post was not found',
+  })
+  async approvePost(
     @Param('id', ParseIntPipe) id: number,
-    @Body() dto: UpdatePostStatusDto,
   ): Promise<PostEntity> {
-    return this.postsService.updateStatus(id, dto);
+    return this.postsService.approvePost(id);
+  }
+
+  @Patch(':id/reject')
+  @ApiOperation({ summary: 'Reject a post from the moderation queue' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post rejected successfully',
+    type: PostEntity,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Published posts cannot be rejected',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Post was not found',
+  })
+  async rejectPost(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RejectPostDto = new RejectPostDto(),
+  ): Promise<PostEntity> {
+    return this.postsService.rejectPost(id, dto);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Edit a pending review post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post updated successfully',
+    type: PostEntity,
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Post is not in pending_review status',
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Post was not found',
+  })
+  async updatePost(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdatePostDto,
+  ): Promise<PostEntity> {
+    return this.postsService.updatePost(id, dto);
   }
 
   @Patch(':id/image')
-  @UseGuards(ApiKeyGuard)
+  @ApiOperation({ summary: 'Attach a generated image URL to a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post image updated successfully',
+    type: PostEntity,
+  })
   async updateImage(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePostImageDto,
@@ -76,7 +193,12 @@ export class PostsController {
   }
 
   @Patch(':id/score')
-  @UseGuards(ApiKeyGuard)
+  @ApiOperation({ summary: 'Store AI scoring results for a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post score updated successfully',
+    type: PostEntity,
+  })
   async updateScore(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdatePostScoreDto,
@@ -85,22 +207,29 @@ export class PostsController {
   }
 
   @Post(':id/upload-image')
-  @UseGuards(ApiKeyGuard)
+  @ApiOperation({ summary: 'Upload a generated image asset for a post' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Image uploaded successfully',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_REQUEST,
+    description: 'Invalid image payload',
+  })
   @HttpCode(HttpStatus.CREATED)
   async uploadImage(
     @Param('id', ParseIntPipe) id: number,
     @Req() req: Request,
   ): Promise<{ imageUrl: string }> {
-    const contentTypeHeader = req.headers['content-type'];
-    const mimeType = (
-      Array.isArray(contentTypeHeader)
-        ? contentTypeHeader[0] ?? ''
-        : contentTypeHeader ?? ''
-    )
+    const contentTypeHeader = req.get('content-type') ?? '';
+    const mimeType = contentTypeHeader
       .split(';')[0]
       .trim()
       .toLowerCase();
-    const imageBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const requestBody: unknown = req.body;
+    const imageBuffer = Buffer.isBuffer(requestBody)
+      ? requestBody
+      : Buffer.alloc(0);
 
     return this.postsService.uploadImage(id, imageBuffer, mimeType);
   }

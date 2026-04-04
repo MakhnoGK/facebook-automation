@@ -2,28 +2,24 @@
  * Lifecycle status of a Facebook post in the moderation pipeline.
  */
 export enum PostStatus {
-  /** Post has been collected from a news source and is awaiting AI processing. */
-  PENDING = 'pending',
   /** Post is ready for content generation. */
   DRAFT = 'draft',
-  /** AI is currently rewriting/scoring the post. */
-  PROCESSING = 'processing',
   /** AI-generated content is available for downstream moderation/scoring. */
   GENERATED = 'generated',
   /** AI-generated image is attached and the post is ready for the next scoring stage. */
   SCORED = 'scored',
   /** AI scoring is complete and the post is awaiting human moderation. */
   PENDING_REVIEW = 'pending_review',
-  /** Post has been processed and is awaiting human review. */
-  REVIEW = 'review',
   /** Post has been approved by a human moderator and is scheduled for publishing. */
   APPROVED = 'approved',
   /** Post has been rejected by a human moderator. */
   REJECTED = 'rejected',
   /** Post has been successfully published to Facebook. */
   PUBLISHED = 'published',
-  /** Post publishing failed after all retries. */
-  FAILED = 'failed',
+  /** Facebook publishing failed after all retries. */
+  FB_FAILED = 'fb_failed',
+  /** Facebook rejected the post for publishing. */
+  FB_REJECTED = 'fb_rejected',
 }
 
 /**

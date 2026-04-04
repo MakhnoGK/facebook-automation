@@ -3,8 +3,25 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { PostEntity, PostSourceName } from './entities/post.entity';
-import { POST_ORDER_DIRECTIONS, POST_ORDER_FIELDS, PostFiltersDto } from './dto/post-filters.dto';
+import {
+  POST_ORDER_DIRECTIONS,
+  POST_ORDER_FIELDS,
+  PostFiltersDto,
+} from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
+
+export interface FindPostsResult {
+  data: PostEntity[];
+  total: number;
+}
+
+export interface PostStats {
+  pendingReview: number;
+  approved: number;
+  published: number;
+  rejected: number;
+  suggestedForGroups: number;
+}
 
 @Injectable()
 export class PostsRepository {
@@ -33,29 +50,60 @@ export class PostsRepository {
     return this.postRepository.save(post);
   }
 
-  async findAll(filters: PostFiltersDto): Promise<PostEntity[]> {
+  async findAll(filters: PostFiltersDto): Promise<FindPostsResult> {
     const orderByColumnMap: Record<(typeof POST_ORDER_FIELDS)[number], string> = {
       createdAt: 'post.created_at',
-      publishedAt: 'post.published_at',
-      updatedAt: 'post.updated_at',
+      scorerScore: 'post.scorer_score',
+      scheduledAt: 'post.scheduled_at',
     };
-    const orderDirectionMap: Record<(typeof POST_ORDER_DIRECTIONS)[number], 'ASC' | 'DESC'> = {
-      asc: 'ASC',
-      desc: 'DESC',
+    const orderDirectionMap: Record<
+      (typeof POST_ORDER_DIRECTIONS)[number],
+      'ASC' | 'DESC'
+    > = {
+      ASC: 'ASC',
+      DESC: 'DESC',
     };
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 20;
     const query = this.postRepository
       .createQueryBuilder('post')
+      .where('1 = 1')
       .orderBy(
         orderByColumnMap[filters.orderBy ?? 'createdAt'],
-        orderDirectionMap[filters.order ?? 'asc'],
+        orderDirectionMap[filters.order ?? 'DESC'],
+        'NULLS LAST',
       )
-      .take(filters.limit ?? 20);
+      .skip((page - 1) * limit)
+      .take(limit);
 
     if (filters.status) {
-      query.where('post.status = :status', { status: filters.status });
+      query.andWhere('post.status = :status', { status: filters.status });
     }
 
-    return query.getMany();
+    if (filters.sourceName) {
+      query.andWhere('post.source_name = :sourceName', {
+        sourceName: filters.sourceName,
+      });
+    }
+
+    if (filters.recommendation) {
+      query.andWhere('post.scorer_recommendation = :recommendation', {
+        recommendation: filters.recommendation,
+      });
+    }
+
+    if (filters.suggestedForGroups !== undefined) {
+      query.andWhere('post.suggested_for_groups = :suggestedForGroups', {
+        suggestedForGroups: filters.suggestedForGroups,
+      });
+    }
+
+    const [data, total] = await query.getManyAndCount();
+
+    return {
+      data,
+      total,
+    };
   }
 
   async save(post: PostEntity): Promise<PostEntity> {
@@ -84,5 +132,45 @@ export class PostsRepository {
     });
 
     return this.postRepository.save(updatedPost);
+  }
+
+  async getStats(): Promise<PostStats> {
+    const rawStats = await this.postRepository
+      .createQueryBuilder('post')
+      .select(
+        "COUNT(*) FILTER (WHERE post.status = 'pending_review')",
+        'pendingReview',
+      )
+      .addSelect(
+        "COUNT(*) FILTER (WHERE post.status = 'approved')",
+        'approved',
+      )
+      .addSelect(
+        "COUNT(*) FILTER (WHERE post.status = 'published')",
+        'published',
+      )
+      .addSelect(
+        "COUNT(*) FILTER (WHERE post.status = 'rejected')",
+        'rejected',
+      )
+      .addSelect(
+        "COUNT(*) FILTER (WHERE post.suggested_for_groups = true AND post.status = 'pending_review')",
+        'suggestedForGroups',
+      )
+      .getRawOne<{
+        pendingReview: string;
+        approved: string;
+        published: string;
+        rejected: string;
+        suggestedForGroups: string;
+      }>();
+
+    return {
+      pendingReview: Number(rawStats?.pendingReview ?? 0),
+      approved: Number(rawStats?.approved ?? 0),
+      published: Number(rawStats?.published ?? 0),
+      rejected: Number(rawStats?.rejected ?? 0),
+      suggestedForGroups: Number(rawStats?.suggestedForGroups ?? 0),
+    };
   }
 }

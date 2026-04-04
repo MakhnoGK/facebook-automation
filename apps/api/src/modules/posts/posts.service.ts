@@ -4,13 +4,17 @@ import { join } from 'node:path';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
 import type { JsonObject } from '../../database/types/json.types';
+import { FindPostsResponseDto } from './dto/find-posts-response.dto';
 import { PostsRepository } from './posts.repository';
+import { PostStatsDto } from './dto/post-stats.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
+import { RejectPostDto } from './dto/reject-post.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
+import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
-import { UpdatePostStatusDto } from './dto/update-post-status.dto';
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
+import { InvalidPostStatusException } from './exceptions/invalid-post-status.exception';
 import { PostNotFoundException } from './exceptions/post-not-found.exception';
 import type { PostEntity } from './entities/post.entity';
 
@@ -31,8 +35,20 @@ export class PostsService {
     return { id: post.id, isDuplicate: false };
   }
 
-  async findAll(filters: PostFiltersDto): Promise<PostEntity[]> {
-    return this.postsRepository.findAll(filters);
+  async findAll(filters: PostFiltersDto): Promise<FindPostsResponseDto> {
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 20;
+    const { data, total } = await this.postsRepository.findAll(filters);
+
+    return {
+      data,
+      meta: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   async updateGenerated(
@@ -48,23 +64,14 @@ export class PostsService {
     return this.postsRepository.updateGenerated(post, dto);
   }
 
-  async updateStatus(id: number, dto: UpdatePostStatusDto): Promise<PostEntity> {
+  async findById(id: number): Promise<PostEntity> {
     const post = await this.postsRepository.findById(id);
 
     if (!post) {
       throw new PostNotFoundException(id);
     }
 
-    post.status = dto.status;
-    if (dto.systemNote !== undefined) {
-      if (dto.systemNote === null || dto.systemNote.trim() === '') {
-        post.systemNote = null;
-      } else {
-        post.systemNote = dto.systemNote;
-      }
-    }
-
-    return this.postsRepository.save(post);
+    return post;
   }
 
   async updateImage(id: number, dto: UpdatePostImageDto): Promise<PostEntity> {
@@ -91,9 +98,67 @@ export class PostsService {
     post.scorerImprovement = dto.scorerImprovement;
     post.suggestedForGroups = dto.suggestedForGroups;
     post.systemNote = null;
-    post.status = PostStatus.REVIEW;
+    post.status = PostStatus.PENDING_REVIEW;
 
     return this.postsRepository.save(post);
+  }
+
+  async approvePost(id: number): Promise<PostEntity> {
+    const post = await this.findById(id);
+
+    if (post.status !== PostStatus.PENDING_REVIEW) {
+      throw new InvalidPostStatusException(
+        'Post must be in pending_review status to approve',
+      );
+    }
+
+    post.status = PostStatus.APPROVED;
+
+    return this.postsRepository.save(post);
+  }
+
+  async rejectPost(id: number, dto: RejectPostDto): Promise<PostEntity> {
+    const post = await this.findById(id);
+
+    if (post.status === PostStatus.PUBLISHED) {
+      throw new InvalidPostStatusException(
+        'Published posts cannot be rejected',
+      );
+    }
+
+    post.status = PostStatus.REJECTED;
+    post.systemNote =
+      dto.reason && dto.reason.trim() !== '' ? dto.reason.trim() : null;
+
+    return this.postsRepository.save(post);
+  }
+
+  async updatePost(id: number, dto: UpdatePostDto): Promise<PostEntity> {
+    const post = await this.findById(id);
+
+    if (post.status !== PostStatus.PENDING_REVIEW) {
+      throw new InvalidPostStatusException(
+        'Post must be in pending_review status to edit',
+      );
+    }
+
+    if (dto.generatedText !== undefined) {
+      post.generatedText = dto.generatedText;
+    }
+
+    if (dto.imagePrompt !== undefined) {
+      post.imagePrompt = dto.imagePrompt;
+    }
+
+    if (dto.scheduledAt !== undefined) {
+      post.scheduledAt = new Date(dto.scheduledAt);
+    }
+
+    return this.postsRepository.save(post);
+  }
+
+  async getStats(): Promise<PostStatsDto> {
+    return this.postsRepository.getStats();
   }
 
   async uploadImage(

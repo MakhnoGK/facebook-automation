@@ -3,6 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { raw } from 'express';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
@@ -21,6 +22,14 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix('api');
   app.enableCors();
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Facebook Automation API')
+    .setDescription('Admin and internal API for Facebook page automation')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api/docs', app, swaggerDocument);
   app.use(
     '/api/posts/:id/upload-image',
     raw({
@@ -42,6 +51,9 @@ async function bootstrap(): Promise<void> {
 
 bootstrap().catch((err: unknown) => {
   const logger = new Logger('Bootstrap');
-  logger.error('Fatal error during bootstrap', err instanceof Error ? err.stack : String(err));
+  logger.error(
+    'Fatal error during bootstrap',
+    err instanceof Error ? err.stack : String(err),
+  );
   process.exit(1);
 });
