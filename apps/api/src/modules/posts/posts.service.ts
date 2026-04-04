@@ -1,13 +1,21 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { CreateRawPostDto } from '@facebook-automation/shared';
+import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
 import { PostsRepository } from './posts.repository';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
+import { UpdatePostImageDto } from './dto/update-post-image.dto';
 import { UpdatePostStatusDto } from './dto/update-post-status.dto';
+import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
+import { PostNotFoundException } from './exceptions/post-not-found.exception';
 import type { PostEntity } from './entities/post.entity';
 
 @Injectable()
 export class PostsService {
+  private readonly logger = new Logger(PostsService.name);
+
   constructor(private readonly postsRepository: PostsRepository) {}
 
   async ingestRawPost(
@@ -32,7 +40,7 @@ export class PostsService {
     const post = await this.postsRepository.findById(id);
 
     if (!post) {
-      throw new NotFoundException(`Post with id ${id} was not found`);
+      throw new PostNotFoundException(id);
     }
 
     return this.postsRepository.updateGenerated(post, dto);
@@ -42,11 +50,72 @@ export class PostsService {
     const post = await this.postsRepository.findById(id);
 
     if (!post) {
-      throw new NotFoundException(`Post with id ${id} was not found`);
+      throw new PostNotFoundException(id);
     }
 
     post.status = dto.status;
+    if (dto.systemNote !== undefined) {
+      if (dto.systemNote === null || dto.systemNote.trim() === '') {
+        post.systemNote = null;
+      } else {
+        post.systemNote = dto.systemNote;
+      }
+    }
 
     return this.postsRepository.save(post);
+  }
+
+  async updateImage(id: number, dto: UpdatePostImageDto): Promise<PostEntity> {
+    const post = await this.postsRepository.findById(id);
+
+    if (!post) {
+      throw new PostNotFoundException(id);
+    }
+
+    return this.postsRepository.updateImage(post, dto.imageUrl);
+  }
+
+  async uploadImage(
+    id: number,
+    imageBuffer: Buffer,
+    mimeType: string,
+  ): Promise<{ imageUrl: string }> {
+    const post = await this.postsRepository.findById(id);
+
+    if (!post) {
+      throw new PostNotFoundException(id);
+    }
+
+    if (imageBuffer.length === 0) {
+      throw new InvalidPostImageException('Image payload must not be empty');
+    }
+
+    const extension = this.resolveImageExtension(mimeType);
+    const timestamp = Date.now();
+    const fileName = `${post.id}-${timestamp}.${extension}`;
+    const imagesDirectory = resolvePostImagesDirectory();
+    const filePath = join(imagesDirectory, fileName);
+    const imageUrl = `/uploads/images/${fileName}`;
+
+    await mkdir(imagesDirectory, { recursive: true });
+    await writeFile(filePath, imageBuffer);
+
+    this.logger.log(`Stored generated image for post ${post.id} at ${imageUrl}`);
+
+    return { imageUrl };
+  }
+
+  private resolveImageExtension(mimeType: string): string {
+    if (mimeType === 'image/png') {
+      return 'png';
+    }
+
+    if (mimeType === 'image/jpeg') {
+      return 'jpg';
+    }
+
+    throw new InvalidPostImageException(
+      `Unsupported image content type: ${mimeType || 'unknown'}`,
+    );
   }
 }

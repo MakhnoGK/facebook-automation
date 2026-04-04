@@ -40,6 +40,8 @@ services:
       - proxy
     ports:
       - '3001:3001'
+    volumes:
+      - images_data:/app/uploads/images
 
   admin:
     image: facebook-automation-admin:prod
@@ -67,6 +69,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
       ANTHROPIC_DAILY_BUDGET_USD: ${ANTHROPIC_DAILY_BUDGET_USD:-1.0}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_DAILY_BUDGET_USD: ${OPENAI_DAILY_BUDGET_USD:-2.0}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
     volumes:
       - n8n_prod_data:/home/node/.n8n
@@ -86,3 +90,4 @@ volumes:
   postgres_prod_data:
   n8n_prod_data:
   n8n_prod_workflows:
+  images_data:

@@ -57,7 +57,18 @@ export class PostsRepository {
     const updatedPost = this.postRepository.merge(post, {
       generatedText: dto.generatedText,
       imagePrompt: dto.imagePrompt,
+      systemNote: null,
       status: PostStatus.GENERATED,
+    });
+
+    return this.postRepository.save(updatedPost);
+  }
+
+  async updateImage(post: PostEntity, imageUrl: string): Promise<PostEntity> {
+    const updatedPost = this.postRepository.merge(post, {
+      imageUrl,
+      systemNote: null,
+      status: PostStatus.SCORED,
     });
 
     return this.postRepository.save(updatedPost);

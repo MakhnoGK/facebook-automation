@@ -55,6 +55,15 @@ const samplePosts: SeedPostRow[] = [
     status: PostStatus.REVIEW,
   },
   {
+    sourceUrl: 'https://arxiv.org/abs/2401.00099',
+    sourceTitle: 'Robots learn safer warehouse navigation from synthetic collisions',
+    sourceName: PostSourceName.ARXIV,
+    rawContent: 'A robotics paper explores training navigation policies with simulated crash scenarios to improve safety.',
+    generatedText: 'What if robots could learn to avoid warehouse accidents before touching a real floor? A new study uses synthetic collision scenarios to train safer navigation policies.',
+    imagePrompt: 'Editorial illustration of autonomous warehouse robots navigating shelves with highlighted safe paths, flat design, modern tech aesthetic',
+    status: PostStatus.GENERATED,
+  },
+  {
     sourceUrl: 'https://reddit.com/r/science/comments/example-approved',
     sourceTitle: 'Researchers map a new exoplanet atmosphere signature',
     sourceName: PostSourceName.REDDIT,

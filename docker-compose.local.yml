@@ -35,6 +35,7 @@ services:
       DATABASE_NAME: ${POSTGRES_DB}
     volumes:
       - .:/workspace
+      - images_data:/app/uploads/images
       - pnpm_store:/pnpm/store
       - workspace_node_modules:/workspace/node_modules
       - api_node_modules:/workspace/apps/api/node_modules
@@ -79,6 +80,8 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
       ANTHROPIC_DAILY_BUDGET_USD: ${ANTHROPIC_DAILY_BUDGET_USD:-1.0}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_DAILY_BUDGET_USD: ${OPENAI_DAILY_BUDGET_USD:-2.0}
       N8N_BLOCK_ENV_ACCESS_IN_NODE: false
     volumes:
       - n8n_local_data:/home/node/.n8n
@@ -95,3 +98,4 @@ volumes:
   api_node_modules:
   admin_node_modules:
   shared_node_modules:
+  images_data:

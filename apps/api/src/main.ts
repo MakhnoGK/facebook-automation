@@ -2,15 +2,18 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { raw } from 'express';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
 import { globalValidationPipe } from './common/pipes/validation.pipe';
+import { resolveUploadsRoot } from './common/storage/uploads-path';
 import type { AppConfig } from './config/app.config';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
   app.useGlobalPipes(globalValidationPipe);
   app.useGlobalFilters(new GlobalExceptionFilter());
@@ -18,6 +21,16 @@ async function bootstrap(): Promise<void> {
 
   app.setGlobalPrefix('api');
   app.enableCors();
+  app.use(
+    '/api/posts/:id/upload-image',
+    raw({
+      limit: '10mb',
+      type: ['image/png', 'image/jpeg'],
+    }),
+  );
+  app.useStaticAssets(resolveUploadsRoot(), {
+    prefix: '/uploads',
+  });
 
   const configService = app.get(ConfigService);
   const config = configService.get<AppConfig>('app');

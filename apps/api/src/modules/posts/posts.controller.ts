@@ -9,14 +9,16 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { CreateRawPostDto } from '@facebook-automation/shared';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
+import { UpdatePostImageDto } from './dto/update-post-image.dto';
 import { UpdatePostStatusDto } from './dto/update-post-status.dto';
 import type { PostEntity } from './entities/post.entity';
 import { PostsService } from './posts.service';
@@ -61,5 +63,35 @@ export class PostsController {
     @Body() dto: UpdatePostStatusDto,
   ): Promise<PostEntity> {
     return this.postsService.updateStatus(id, dto);
+  }
+
+  @Patch(':id/image')
+  @UseGuards(ApiKeyGuard)
+  async updateImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdatePostImageDto,
+  ): Promise<PostEntity> {
+    return this.postsService.updateImage(id, dto);
+  }
+
+  @Post(':id/upload-image')
+  @UseGuards(ApiKeyGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async uploadImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: Request,
+  ): Promise<{ imageUrl: string }> {
+    const contentTypeHeader = req.headers['content-type'];
+    const mimeType = (
+      Array.isArray(contentTypeHeader)
+        ? contentTypeHeader[0] ?? ''
+        : contentTypeHeader ?? ''
+    )
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const imageBuffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+
+    return this.postsService.uploadImage(id, imageBuffer, mimeType);
   }
 }

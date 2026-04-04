@@ -61,6 +61,9 @@ export class PostEntity {
   @Column({ name: 'image_prompt', type: 'text', nullable: true })
   imagePrompt: string | null = null;
 
+  @Column({ name: 'system_note', type: 'text', nullable: true })
+  systemNote: string | null = null;
+
   @Column({
     name: 'status',
     type: 'enum',

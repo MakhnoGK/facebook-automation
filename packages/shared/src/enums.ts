@@ -10,6 +10,8 @@ export enum PostStatus {
   PROCESSING = 'processing',
   /** AI-generated content is available for downstream moderation/scoring. */
   GENERATED = 'generated',
+  /** AI-generated image is attached and the post is ready for the next scoring stage. */
+  SCORED = 'scored',
   /** Post has been processed and is awaiting human review. */
   REVIEW = 'review',
   /** Post has been approved by a human moderator and is scheduled for publishing. */
