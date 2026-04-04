@@ -38,8 +38,8 @@ FROM node:20-alpine AS production
 ENV NODE_ENV=production
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable
 WORKDIR /app
+COPY --from=builder /pnpm /pnpm
 COPY --from=builder /opt/api ./
 EXPOSE 3001
 CMD ["node", "dist/main.js"]
