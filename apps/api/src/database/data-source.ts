@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { DataSource } from 'typeorm';
 
-export const AppDataSource = new DataSource({
+export default new DataSource({
   type: 'postgres',
   host: process.env['DATABASE_HOST'] ?? 'localhost',
   port: parseInt(process.env['DATABASE_PORT'] ?? '5432', 10),
@@ -12,5 +12,3 @@ export const AppDataSource = new DataSource({
   migrations: [__dirname + '/../migrations/*{.ts,.js}'],
   synchronize: false,
 });
-
-export default AppDataSource;
