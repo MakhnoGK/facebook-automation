@@ -1,23 +1,19 @@
-import { Injectable, NotImplementedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { CreateRawPostDto } from '@facebook-automation/shared';
 import { PostsRepository } from './posts.repository';
-import type { PostEntity } from './entities/post.entity';
 
 @Injectable()
 export class PostsService {
   constructor(private readonly postsRepository: PostsRepository) {}
 
-  async listPosts(): Promise<PostEntity[]> {
-    void this.postsRepository;
-    throw new NotImplementedException(
-      'PostsService.listPosts is not implemented yet.',
-    );
-  }
-
-  async getPostById(id: number): Promise<PostEntity | null> {
-    void this.postsRepository;
-    void id;
-    throw new NotImplementedException(
-      'PostsService.getPostById is not implemented yet.',
-    );
+  async ingestRawPost(
+    dto: CreateRawPostDto,
+  ): Promise<{ id: number; isDuplicate: boolean }> {
+    const existing = await this.postsRepository.findBySourceUrl(dto.sourceUrl);
+    if (existing) {
+      return { id: existing.id, isDuplicate: true };
+    }
+    const post = await this.postsRepository.create(dto);
+    return { id: post.id, isDuplicate: false };
   }
 }

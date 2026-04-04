@@ -46,6 +46,7 @@ const repoRoot = resolve(process.cwd(), '../..');
         DATABASE_USER: Joi.string().min(1).default('postgres'),
         DATABASE_PASSWORD: Joi.string().allow('').default('password'),
         DATABASE_NAME: Joi.string().min(1).default('facebook_automation'),
+        INTERNAL_API_KEY: Joi.string().min(32).required(),
       }),
       validationOptions: {
         abortEarly: false,
