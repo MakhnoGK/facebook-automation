@@ -1,12 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CreateRawPostDto } from '@facebook-automation/shared';
+import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
+import type { JsonObject } from '../../database/types/json.types';
 import { PostsRepository } from './posts.repository';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
+import { UpdatePostScoreDto } from './dto/update-post-score.dto';
 import { UpdatePostStatusDto } from './dto/update-post-status.dto';
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
 import { PostNotFoundException } from './exceptions/post-not-found.exception';
@@ -73,6 +75,25 @@ export class PostsService {
     }
 
     return this.postsRepository.updateImage(post, dto.imageUrl);
+  }
+
+  async updateScore(id: number, dto: UpdatePostScoreDto): Promise<PostEntity> {
+    const post = await this.postsRepository.findById(id);
+
+    if (!post) {
+      throw new PostNotFoundException(id);
+    }
+
+    post.scorerScore = dto.scorerScore;
+    post.scorerRecommendation = dto.scorerRecommendation;
+    post.scorerDimensions = dto.scorerDimensions as JsonObject;
+    post.scorerReasoning = dto.scorerReasoning;
+    post.scorerImprovement = dto.scorerImprovement;
+    post.suggestedForGroups = dto.suggestedForGroups;
+    post.systemNote = null;
+    post.status = PostStatus.PENDING_REVIEW;
+
+    return this.postsRepository.save(post);
   }
 
   async uploadImage(

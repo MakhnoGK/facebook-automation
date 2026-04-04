@@ -19,6 +19,7 @@ import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
+import { UpdatePostScoreDto } from './dto/update-post-score.dto';
 import { UpdatePostStatusDto } from './dto/update-post-status.dto';
 import type { PostEntity } from './entities/post.entity';
 import { PostsService } from './posts.service';
@@ -72,6 +73,15 @@ export class PostsController {
     @Body() dto: UpdatePostImageDto,
   ): Promise<PostEntity> {
     return this.postsService.updateImage(id, dto);
+  }
+
+  @Patch(':id/score')
+  @UseGuards(ApiKeyGuard)
+  async updateScore(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdatePostScoreDto,
+  ): Promise<PostEntity> {
+    return this.postsService.updateScore(id, dto);
   }
 
   @Post(':id/upload-image')

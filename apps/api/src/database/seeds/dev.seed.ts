@@ -52,7 +52,7 @@ const samplePosts: SeedPostRow[] = [
       clarity: 7.4,
       relevance: 7.8,
     },
-    status: PostStatus.REVIEW,
+    status: PostStatus.PENDING_REVIEW,
   },
   {
     sourceUrl: 'https://arxiv.org/abs/2401.00099',
