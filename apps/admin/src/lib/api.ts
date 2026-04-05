@@ -1,32 +1,40 @@
 import axios from 'axios';
 
-const baseURL = import.meta.env['VITE_API_URL'] as string | undefined ?? '/api';
+const apiBaseUrl = String(import.meta.env.VITE_API_URL ?? '');
+const apiKey = String(import.meta.env.VITE_API_KEY ?? '');
 
-export const apiClient = axios.create({
-  baseURL,
+export const api = axios.create({
+  baseURL: apiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
+    'X-API-Key': apiKey,
   },
 });
 
-apiClient.interceptors.request.use((config) => {
-  const token = localStorage.getItem('access_token');
-  if (token) {
-    config.headers['Authorization'] = `Bearer ${token}`;
-  }
-  return config;
-});
+interface ApiErrorPayload {
+  message?: string | string[];
+}
 
-apiClient.interceptors.response.use(
-  (response) => response,
-  (error: unknown) => {
-    if (
-      axios.isAxiosError(error) &&
-      error.response?.status === 401
-    ) {
-      localStorage.removeItem('access_token');
-      window.location.href = '/login';
+export function getApiErrorMessage(error: unknown): string {
+  if (axios.isAxiosError<ApiErrorPayload>(error)) {
+    const message = error.response?.data?.message;
+
+    if (Array.isArray(message)) {
+      return message.join(', ');
     }
-    return Promise.reject(error);
-  },
-);
+
+    if (typeof message === 'string' && message.trim() !== '') {
+      return message;
+    }
+
+    if (typeof error.message === 'string' && error.message.trim() !== '') {
+      return error.message;
+    }
+  }
+
+  if (error instanceof Error && error.message.trim() !== '') {
+    return error.message;
+  }
+
+  return 'Something went wrong while talking to the API.';
+}

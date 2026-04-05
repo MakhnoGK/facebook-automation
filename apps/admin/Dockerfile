@@ -21,7 +21,7 @@ COPY --from=dependencies /workspace/apps/admin/node_modules /workspace/apps/admi
 COPY --from=dependencies /workspace/packages/shared/node_modules /workspace/packages/shared/node_modules
 COPY . .
 EXPOSE 5173
-CMD ["pnpm", "--filter", "@facebook-automation/admin", "dev", "--", "--host", "0.0.0.0"]
+CMD ["sh", "-c", "pnpm install --frozen-lockfile && pnpm --filter @facebook-automation/admin dev -- --host 0.0.0.0"]
 
 FROM base AS builder
 COPY --from=dependencies /pnpm /pnpm
