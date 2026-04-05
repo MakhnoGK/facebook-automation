@@ -5,7 +5,13 @@ import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import Joi from 'joi';
 import { resolve } from 'node:path';
 import { appConfig } from './config/app.config';
-import type { AppConfig } from './config/app.config';
+import { facebookConfig } from './config/app.config';
+import { notificationsConfig } from './config/app.config';
+import type {
+  AppConfig,
+  FacebookConfig,
+  NotificationsConfig,
+} from './config/app.config';
 import type { DatabaseConfig } from './config/database.config';
 import { databaseConfig } from './config/database.config';
 import { createDatabaseOptions } from './database/database-options';
@@ -25,7 +31,7 @@ const repoRoot = resolve(process.cwd(), '../..');
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, databaseConfig],
+      load: [appConfig, facebookConfig, notificationsConfig, databaseConfig],
       envFilePath: [
         resolve(repoRoot, '.env.local'),
         resolve(repoRoot, '.env.prod'),
@@ -39,6 +45,7 @@ const repoRoot = resolve(process.cwd(), '../..');
           .valid('development', 'test', 'production')
           .default('development'),
         PORT: Joi.number().integer().port().default(3001),
+        APP_URL: Joi.string().uri().default('http://localhost:3001'),
         JWT_SECRET: Joi.string().min(1).required(),
         JWT_EXPIRES_IN: Joi.string().min(1).default('7d'),
         DATABASE_HOST: Joi.string().hostname().default('localhost'),
@@ -47,6 +54,19 @@ const repoRoot = resolve(process.cwd(), '../..');
         DATABASE_PASSWORD: Joi.string().allow('').default('password'),
         DATABASE_NAME: Joi.string().min(1).default('facebook_automation'),
         INTERNAL_API_KEY: Joi.string().min(32).required(),
+        FACEBOOK_MOCK_MODE: Joi.boolean().default(true),
+        FACEBOOK_PAGE_ID: Joi.string().when('FACEBOOK_MOCK_MODE', {
+          is: 'false',
+          then: Joi.required(),
+          otherwise: Joi.allow('').optional(),
+        }),
+        FACEBOOK_ACCESS_TOKEN: Joi.string().when('FACEBOOK_MOCK_MODE', {
+          is: 'false',
+          then: Joi.required(),
+          otherwise: Joi.allow('').optional(),
+        }),
+        TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
+        TELEGRAM_CHAT_ID: Joi.string().allow('').optional(),
       }),
       validationOptions: {
         abortEarly: false,
@@ -55,7 +75,15 @@ const repoRoot = resolve(process.cwd(), '../..');
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (
-        config: ConfigService<{ app: AppConfig; database: DatabaseConfig }, true>,
+        config: ConfigService<
+          {
+            app: AppConfig;
+            facebook: FacebookConfig;
+            notifications: NotificationsConfig;
+            database: DatabaseConfig;
+          },
+          true
+        >,
       ): TypeOrmModuleOptions => {
         const app = config.get('app', { infer: true });
         const database = config.get('database', { infer: true });
