@@ -136,9 +136,9 @@ export class PostsService {
   async updatePost(id: number, dto: UpdatePostDto): Promise<PostEntity> {
     const post = await this.findById(id);
 
-    if (post.status !== PostStatus.PENDING_REVIEW) {
+    if (post.status === PostStatus.PUBLISHED) {
       throw new InvalidPostStatusException(
-        'Post must be in pending_review status to edit',
+        `Cannot edit post with status: ${post.status}`,
       );
     }
 
