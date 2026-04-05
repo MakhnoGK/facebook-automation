@@ -1,24 +1,25 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout } from '@/components/layout/AppLayout';
+import { ApprovedPage } from '@/pages/ApprovedPage';
+import { IncidentsPage } from '@/pages/IncidentsPage';
+import { QueuePage } from '@/pages/QueuePage';
+import { RejectedPage } from '@/pages/RejectedPage';
 
-function DashboardPage(): JSX.Element {
-  return <div>Dashboard — coming soon</div>;
+function NotFoundPage() {
+  return <Navigate to="/queue" replace />;
 }
 
-function PostsPage(): JSX.Element {
-  return <div>Posts — coming soon</div>;
-}
-
-function NotFoundPage(): JSX.Element {
-  return <div>404 — Page not found</div>;
-}
-
-export function App(): JSX.Element {
+export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/posts" element={<PostsPage />} />
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Navigate to="/queue" replace />} />
+          <Route path="/queue" element={<QueuePage />} />
+          <Route path="/approved" element={<ApprovedPage />} />
+          <Route path="/rejected" element={<RejectedPage />} />
+          <Route path="/incidents" element={<IncidentsPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>

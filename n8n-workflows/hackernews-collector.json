@@ -1,0 +1,363 @@
+{
+  "id": "c9bf9e57-1685-4c89-bafb-ff5af830be8a",
+  "name": "HackerNews Collector",
+  "nodes": [
+    {
+      "id": "b2b3b4b5-c2c3-d2d3-e2e3-f2f3f4f5f6f7",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        250,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c2c3c4c5-d2d3-e2e3-f2f3-a2a3a4a5a6a7",
+      "name": "Fetch HN Stories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        470,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://hn.algolia.com/api/v1/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tags",
+              "value": "story"
+            },
+            {
+              "name": "query",
+              "value": "(AI OR \"machine learning\" OR science OR space OR technology)"
+            },
+            {
+              "name": "numericFilters",
+              "value": "points>50"
+            },
+            {
+              "name": "hitsPerPage",
+              "value": "20"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2d3d4d5-e2e3-f2f3-a2a3-b2b3b4b5b6b7",
+      "name": "Extract Hits",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        690,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst root = items[0].json;\nconst hits = Array.isArray(root.hits) ? root.hits : [];\n// Accept all stories with a title — text posts (Ask HN) get HN permalink as URL\nreturn hits\n  .filter(hit => hit.title && hit.title.trim().length > 0)\n  .map(hit => ({ json: hit }));"
+      }
+    },
+    {
+      "id": "e2e3e4e5-f2f3-a2a3-b2b3-c2c3c4c5c6c7",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        910,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "f2f3f4f5-a2a3-b2b3-c2c3-d2d3d4d5d6d7",
+      "name": "Transform Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1130,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const hit = $input.item.json;\nconst hnPermalink = 'https://news.ycombinator.com/item?id=' + hit.objectID;\nconst sourceUrl = (hit.url || hnPermalink).trim();\nconst sourceTitle = (hit.title || '').trim().slice(0, 500);\nconst points = hit.points || 0;\nconst tags = Array.isArray(hit._tags) ? hit._tags.join(', ') : '';\nconst storyText = hit.story_text ? hit.story_text.replace(/<[^>]+>/g, ' ').trim() : '';\nlet rawContent = 'Title: ' + sourceTitle + '\\n\\nHN Points: ' + points + '\\n\\nURL: ' + sourceUrl;\nif (storyText) {\n  rawContent += '\\n\\n' + storyText.slice(0, 7500);\n}\nif (tags) {\n  rawContent += '\\n\\nTags: ' + tags;\n}\nconst publishedAt = hit.created_at || new Date().toISOString();\nreturn { json: { sourceUrl, sourceTitle, sourceName: 'hackernews', rawContent, publishedAt } };"
+      }
+    },
+    {
+      "id": "a3a4a5a6-b3b4-c3c4-d3d4-e3e4e5e6e7e8",
+      "name": "POST to NestJS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/raw",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({sourceUrl: $json.sourceUrl, sourceTitle: $json.sourceTitle, sourceName: $json.sourceName, rawContent: $json.rawContent, publishedAt: $json.publishedAt}) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b3b4b5b6-c3c4-d3d4-e3e4-f3f4f5f6f7f8",
+      "name": "Log Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1570,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $input.item.json;\nif (res.error || res.statusCode >= 400) {\n  console.log('HN ingest error: ' + JSON.stringify(res));\n} else {\n  console.log('HN article ingested | id: ' + res.id + ' | isDuplicate: ' + res.isDuplicate);\n}\nreturn { json: res };"
+      }
+    },
+    {
+      "id": "cdc5db53-fd5a-40d8-a8a8-2ae497e12095",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "59224f19-0405-4012-b9c6-622d46b2d88a",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "fcd699a7-5a88-4363-86bc-89a4e9a63b79",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1790,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch HN Stories": {
+      "main": [
+        [
+          {
+            "node": "Extract Hits",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Hits": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Transform Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transform Fields": {
+      "main": [
+        [
+          {
+            "node": "POST to NestJS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST to NestJS": {
+      "main": [
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Result": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch HN Stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

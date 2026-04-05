@@ -1,26 +1,42 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { ApiUsageService } from './api-usage.service';
-import type { ApiUsageEntity } from './entities/api-usage.entity';
 import { RecordApiUsageDto } from './dto/record-api-usage.dto';
+import { DailyTotalQueryDto } from './dto/daily-total-query.dto';
 
-@Controller('api-usage')
+@Controller('usage')
 export class ApiUsageController {
   constructor(private readonly apiUsageService: ApiUsageService) {}
 
   @Post()
-  async recordUsage(
-    @Body() dto: RecordApiUsageDto,
-  ): Promise<ApiUsageEntity> {
-    return this.apiUsageService.recordUsage(dto);
+  @UseGuards(ApiKeyGuard)
+  @HttpCode(HttpStatus.CREATED)
+  async recordUsage(@Body() dto: RecordApiUsageDto): Promise<{ id: number }> {
+    const usage = await this.apiUsageService.recordUsage(dto);
+
+    return { id: usage.id };
   }
 
-  @Get('daily/:provider')
-  async getDailyTotal(@Param('provider') provider: string): Promise<number> {
-    return this.apiUsageService.getDailyTotal(provider);
-  }
+  @Get('daily-total')
+  @UseGuards(ApiKeyGuard)
+  async getDailyTotal(
+    @Query() query: DailyTotalQueryDto,
+  ): Promise<{ provider: string; totalCost: number; date: string }> {
+    const totalCost = await this.apiUsageService.getDailyTotal(query.provider);
 
-  @Get('monthly/:provider')
-  async getMonthlyTotal(@Param('provider') provider: string): Promise<number> {
-    return this.apiUsageService.getMonthlyTotal(provider);
+    return {
+      provider: query.provider,
+      totalCost,
+      date: new Date().toISOString().slice(0, 10),
+    };
   }
 }

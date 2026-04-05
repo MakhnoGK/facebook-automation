@@ -5,6 +5,7 @@ export interface AppConfig {
   nodeEnv: string;
   jwtSecret: string;
   jwtExpiresIn: string;
+  internalApiKey: string;
 }
 
 export const appConfig = registerAs('app', (): AppConfig => {
@@ -15,5 +16,6 @@ export const appConfig = registerAs('app', (): AppConfig => {
     port,
     jwtSecret: process.env['JWT_SECRET'] ?? '',
     jwtExpiresIn: process.env['JWT_EXPIRES_IN'] ?? '7d',
+    internalApiKey: process.env['INTERNAL_API_KEY'] ?? '',
   };
 });

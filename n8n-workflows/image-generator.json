@@ -1,0 +1,923 @@
+{
+  "id": "8f31ef9a-745b-4c64-921a-4f8c3a4f12d7",
+  "name": "Image Generator",
+  "nodes": [
+    {
+      "id": "b71b2f03-24d1-44b9-9af0-8c85750d1910",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 11 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "37a46d0d-85d0-4a6f-970c-4e60ca70d96d",
+      "name": "Fetch Generated Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts?status=generated&limit=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "2807edc1-8af5-4422-b2ca-e4fc1278f501",
+      "name": "Extract Generated Posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No generated posts found for image generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+      }
+    },
+    {
+      "id": "d8efd811-c26f-47a4-a2c8-8c1ea8d287a7",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "6df7a177-25a0-4936-94c9-265f30f1c8df",
+      "name": "Check Daily Budget",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage/daily-total?provider=openai",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "695a0ce0-c2f1-448e-a078-586812717f42",
+      "name": "Evaluate Daily Budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
+      }
+    },
+    {
+      "id": "11c255ab-d3fd-4d46-9f2b-d29681b6261f",
+      "name": "DALL-E 3 Image Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'dall-e-3', prompt: $json.imagePrompt, n: 1, size: '1024x1024', quality: 'standard', response_format: 'url' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "94da6fd1-92f7-44cf-950f-d13268a0100f",
+      "name": "Handle Generation Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const originalPost = $('Evaluate Daily Budget').item.json;\nconst source = $input.item.json;\nconst statusCode = Number(source.statusCode ?? 0);\nconst errorDetails = source.body?.error ?? source.error ?? null;\nconst errorMessage = typeof errorDetails?.message === 'string'\n  ? errorDetails.message\n  : typeof source.message === 'string'\n    ? source.message\n    : 'OpenAI image generation failed';\nif (statusCode === 429) {\n  console.warn(`OpenAI rate limit reached, stopping workflow | postId=${originalPost.id}`);\n  return [];\n}\nif (source.error || statusCode >= 400) {\n  const isPolicyRejection = statusCode === 400 && /policy|safety/i.test(errorMessage);\n  const notePrefix = isPolicyRejection\n    ? 'OpenAI content policy rejection'\n    : 'OpenAI image generation failed';\n  const systemNote = `${notePrefix}: ${errorMessage}`.slice(0, 2000);\n  if (isPolicyRejection) {\n    console.warn(`OpenAI policy rejection for post ${originalPost.id}: ${errorMessage}`);\n  } else {\n    console.error(`OpenAI image generation failed for post ${originalPost.id}: ${errorMessage}`);\n  }\n  return {\n    json: {\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote,\n    },\n  };\n}\nconst openaiImageUrl = source.data?.[0]?.url;\nif (typeof openaiImageUrl !== 'string' || openaiImageUrl.length === 0) {\n  return {\n    json: {\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote: 'OpenAI image generation failed: missing image URL in response',\n    },\n  };\n}\nreturn {\n  json: {\n    ...originalPost,\n    postId: originalPost.id,\n    openaiImageUrl,\n    cost: 0.04,\n    route: 'continue',\n  },\n};"
+      }
+    },
+    {
+      "id": "58512831-74c2-49cd-bb38-f5f5a44f2181",
+      "name": "If Should Skip",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2000,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'skip' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "ddb1f48c-a660-4f8f-b7b1-c0f1b4fa4da8",
+      "name": "Reset Post To Generated",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        180
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.systemNote ? { status: 'generated', systemNote: $json.systemNote } : { status: 'generated' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "40d57534-b5fd-4c12-8b58-20571f38587d",
+      "name": "Log Skipped Generation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        180
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconsole.log(`Skipped image generation | postId=${source.id ?? source.postId ?? 'unknown'} | note=${source.systemNote ?? 'n/a'}`);\nreturn { json: source };"
+      }
+    },
+    {
+      "id": "699253be-a5d2-49fd-8e74-a9d320e37d93",
+      "name": "Download OpenAI Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        420
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.openaiImageUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "imageFile"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ae595ccb-00a2-4dc3-a72e-c89e6256d29b",
+      "name": "Handle Download Attempt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst binaryFile = $input.item.binary?.imageFile;\nif (binaryFile) {\n  return {\n    json: {\n      ...generated,\n      downloadRoute: 'upload',\n    },\n    binary: {\n      imageFile: binaryFile,\n    },\n  };\n}\nconst source = $input.item.json;\nconst errorMessage = typeof source.message === 'string'\n  ? source.message\n  : typeof source.body?.message === 'string'\n    ? source.body.message\n    : 'Image download failed';\nconsole.warn(`Image download failed for post ${generated.postId} on attempt 1: ${errorMessage}`);\nreturn {\n  json: {\n    ...generated,\n    downloadRoute: 'retry',\n    systemNote: `Image download failed on first attempt: ${errorMessage}`.slice(0, 2000),\n  },\n};"
+      }
+    },
+    {
+      "id": "6db76c17-858d-4532-a6db-5ae40b97ac06",
+      "name": "If Retry Download",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2660,
+        420
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.downloadRoute === 'retry' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "2ef080ba-5924-4957-bcae-6c1d0b96bf65",
+      "name": "Retry Download OpenAI Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Handle Generation Result').item.json.openaiImageUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "imageFile"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "7008d55c-46d8-49e0-bff5-87f8174f0851",
+      "name": "Handle Retry Download",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3100,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst binaryFile = $input.item.binary?.imageFile;\nif (binaryFile) {\n  return {\n    json: {\n      ...generated,\n      retryRoute: 'upload',\n    },\n    binary: {\n      imageFile: binaryFile,\n    },\n  };\n}\nconst source = $input.item.json;\nconst errorMessage = typeof source.message === 'string'\n  ? source.message\n  : typeof source.body?.message === 'string'\n    ? source.body.message\n    : 'Image download failed after retry';\nconsole.error(`Image download failed for post ${generated.postId} after retry: ${errorMessage}`);\nreturn {\n  json: {\n    postId: generated.postId,\n    retryRoute: 'skip',\n    systemNote: `Image download failed after retry: ${errorMessage}`.slice(0, 2000),\n  },\n};"
+      }
+    },
+    {
+      "id": "bac39490-fadf-4d97-a110-73443d3d3d1d",
+      "name": "If Retry Failed",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3320,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.retryRoute === 'skip' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "4189512b-19c7-4c91-ac20-c5cfbb2655cb",
+      "name": "Upload Image to NestJS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        540
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Handle Generation Result').item.json.postId }}/upload-image",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "={{ $binary.imageFile.mimeType || 'image/png' }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "imageFile",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c34adfd3-92cb-47f9-b6cf-dff2dbf49361",
+      "name": "Record API Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        540
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'openai', model: 'dall-e-3', operation: 'image', costUsd: $('Handle Generation Result').item.json.cost, postId: $('Handle Generation Result').item.json.postId } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "b041947a-14ba-45aa-be8a-5964f6824c27",
+      "name": "Update Post Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3320,
+        540
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Handle Generation Result').item.json.postId }}/image",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { imageUrl: $('Upload Image to NestJS').item.json.imageUrl } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "cbe9f08e-9dd7-4ccd-9833-6bbeb64b4b33",
+      "name": "Log Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3540,
+        540
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst imageUrl = $('Upload Image to NestJS').item.json.imageUrl;\nconsole.log(`Generated image | postId=${generated.postId} | imageUrl=${imageUrl} | costUsd=${generated.cost.toFixed(2)}`);\nreturn { json: $input.item.json };"
+      }
+    },
+    {
+      "id": "1fc3a378-99c0-4799-9e9a-3cc561ca9d9d",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "56c97a4b-76b7-474a-a63e-aa987eb7c398",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d1a766f7-7251-46c5-a934-44835e6e7e97",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7ea9cb2c-7a9f-4193-89cd-34e269fb628b",
+      "name": "Route Budget Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1560,
+        160
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'pause' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "449290a9-b80f-40e7-8d9d-67f471e678c9",
+      "name": "Pause Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Generated Posts": {
+      "main": [
+        [
+          {
+            "node": "Extract Generated Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Generated Posts": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Route Budget Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DALL-E 3 Image Generation": {
+      "main": [
+        [
+          {
+            "node": "Handle Generation Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Generation Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Generation Result": {
+      "main": [
+        [
+          {
+            "node": "If Should Skip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Should Skip": {
+      "main": [
+        [
+          {
+            "node": "Reset Post To Generated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Download OpenAI Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Post To Generated": {
+      "main": [
+        [
+          {
+            "node": "Log Skipped Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Skipped Generation": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download OpenAI Image": {
+      "main": [
+        [
+          {
+            "node": "Handle Download Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Download Attempt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Download Attempt": {
+      "main": [
+        [
+          {
+            "node": "If Retry Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Retry Download": {
+      "main": [
+        [
+          {
+            "node": "Retry Download OpenAI Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Upload Image to NestJS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retry Download OpenAI Image": {
+      "main": [
+        [
+          {
+            "node": "Handle Retry Download",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Retry Download",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Retry Download": {
+      "main": [
+        [
+          {
+            "node": "If Retry Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If Retry Failed": {
+      "main": [
+        [
+          {
+            "node": "Reset Post To Generated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Upload Image to NestJS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Image to NestJS": {
+      "main": [
+        [
+          {
+            "node": "Record API Usage",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record API Usage": {
+      "main": [
+        [
+          {
+            "node": "Update Post Image",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Post Image": {
+      "main": [
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Result": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch Generated Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Budget Result": {
+      "main": [
+        [
+          {
+            "node": "Pause Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "DALL-E 3 Image Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

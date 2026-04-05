@@ -40,6 +40,8 @@ services:
       - proxy
     ports:
       - '3001:3001'
+    volumes:
+      - images_data:/app/uploads/images
 
   admin:
     image: facebook-automation-admin:prod
@@ -62,6 +64,17 @@ services:
       DB_TYPE: sqlite
       N8N_RUNNERS_ENABLED: 'true'
       WEBHOOK_URL: ${N8N_WEBHOOK_URL}
+      NESTJS_API_URL: http://api:3001
+      NESTJS_API_KEY: ${INTERNAL_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-4-6}
+      ANTHROPIC_DAILY_BUDGET_USD: ${ANTHROPIC_DAILY_BUDGET_USD:-1.0}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_DAILY_BUDGET_USD: ${OPENAI_DAILY_BUDGET_USD:-2.0}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+      N8N_API_KEY: ${N8N_API_KEY}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: 'false'
     volumes:
       - n8n_prod_data:/home/node/.n8n
       - n8n_prod_workflows:/workflows
@@ -80,3 +93,4 @@ volumes:
   postgres_prod_data:
   n8n_prod_data:
   n8n_prod_workflows:
+  images_data:

@@ -1,0 +1,642 @@
+{
+  "id": "f4fbb0b1-49d9-4b4e-9df3-9c6a34f54163",
+  "name": "Content Scorer",
+  "nodes": [
+    {
+      "id": "55b91570-aa97-4d71-9787-a475ba2f8a5e",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 12 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "245ca128-c9ef-46f8-8cb1-1245f9901104",
+      "name": "Fetch Scored Posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts?status=scored&limit=10",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "fe1a494f-b12e-46d9-b18b-d188939acfe6",
+      "name": "Extract Scored Posts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No scored posts found for content scoring.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+      }
+    },
+    {
+      "id": "3b1f5091-6e6f-47f6-ab41-3d5d0f4cf8fa",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "6de6fa31-53d7-4cea-9c37-a3496c8ab8f1",
+      "name": "Check Daily Budget",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage/daily-total?provider=anthropic",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0f3e525a-997b-4141-a7a5-d9b9f7f9cd0b",
+      "name": "Evaluate Daily Budget",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.ANTHROPIC_DAILY_BUDGET_USD || '1.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily Anthropic budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    anthropicDailyCost: totalCost,\n    anthropicDailyBudget: budget,\n  },\n};"
+      }
+    },
+    {
+      "id": "87119490-4758-4cd1-a7fd-a481314f47f1",
+      "name": "Claude API Scoring",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content analyst for a Ukrainian tech/science Facebook page. Evaluate posts and return ONLY valid JSON, no other text.', messages: [ { role: 'user', content: `Evaluate this Facebook post for a Ukrainian tech/science audience.\\n\\nScoring criteria (each 1-10):\\n- hook: Do first 1-2 lines stop scrolling? (surprising fact, provocative statement, number)\\n- clarity: Understandable without extra context in 10 seconds?\\n- engagement_potential: Encourages reaction or comment? (question, controversy, shareworthy)\\n- topic_relevance: Is the topic relevant now? Trending or practical value?\\n- share_worthiness: Would people share this to groups or friends?\\n\\nWeighted score formula:\\nhook*0.25 + clarity*0.20 + engagement_potential*0.25 + topic_relevance*0.15 + share_worthiness*0.15\\n\\nRecommendation rules:\\n>= 8.5 -> top (suggest for posting in groups)\\n>= 6.0 -> standard (regular post)\\n< 6.0 -> review (needs rework)\\n\\nRespond ONLY with valid JSON:\\n{\\n  \\\"score\\\": float,\\n  \\\"recommendation\\\": \\\"top\\\"|\\\"standard\\\"|\\\"review\\\",\\n  \\\"dimensions\\\": {\\n    \\\"hook\\\": int,\\n    \\\"clarity\\\": int,\\n    \\\"engagement_potential\\\": int,\\n    \\\"topic_relevance\\\": int,\\n    \\\"share_worthiness\\\": int\\n  },\\n  \\\"reasoning\\\": \\\"2-3 sentences explaining the score\\\",\\n  \\\"improvement\\\": \\\"one specific actionable suggestion\\\",\\n  \\\"suggested_for_groups\\\": boolean\\n}\\n\\nPost to evaluate:\\n${$json.generatedText}` } ] } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "8455d38c-4a00-4505-991d-a1300a2f8bf6",
+      "name": "Parse Scorer Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconst originalPost = $('Evaluate Daily Budget').item.json;\nconst postId = originalPost.id;\nif (source.statusCode === 429) {\n  console.warn(`Anthropic rate limit reached, stopping workflow | postId=${postId}`);\n  return [];\n}\nif (source.error || (typeof source.statusCode === 'number' && source.statusCode >= 400)) {\n  throw new Error(`Claude scoring request failed for post ${postId}: ${JSON.stringify(source)}`);\n}\nconst textBlock = Array.isArray(source.content)\n  ? source.content.find((entry) => entry?.type === 'text')\n  : null;\nconst rawText = typeof textBlock?.text === 'string' ? textBlock.text.trim() : '';\nconst normalizedText = rawText\n  .replace(/^```json\\s*/i, '')\n  .replace(/^```\\s*/i, '')\n  .replace(/```$/i, '')\n  .trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(normalizedText);\n} catch (error) {\n  return {\n    json: {\n      postId,\n      route: 'skip',\n      errorMessage: error instanceof Error ? error.message : 'Invalid Claude JSON response',\n      rawResponse: rawText,\n    },\n  };\n}\nconst score = Number(parsed?.score);\nconst recommendation = typeof parsed?.recommendation === 'string' ? parsed.recommendation.trim() : '';\nconst dimensions = parsed?.dimensions;\nconst reasoning = typeof parsed?.reasoning === 'string' ? parsed.reasoning.trim() : '';\nconst improvement = typeof parsed?.improvement === 'string' ? parsed.improvement.trim() : '';\nconst suggestedForGroups = parsed?.suggested_for_groups;\nconst dimensionKeys = ['hook', 'clarity', 'engagement_potential', 'topic_relevance', 'share_worthiness'];\nconst validRecommendation = ['top', 'standard', 'review'].includes(recommendation);\nconst validDimensions = typeof dimensions === 'object' && dimensions !== null && !Array.isArray(dimensions)\n  && dimensionKeys.every((key) => Number.isInteger(dimensions[key]) && dimensions[key] >= 1 && dimensions[key] <= 10);\nconst validScore = Number.isFinite(score) && score >= 0 && score <= 10;\nconst validSuggestedForGroups = typeof suggestedForGroups === 'boolean';\nif (!validScore || !validRecommendation || !validDimensions || !reasoning || !improvement || !validSuggestedForGroups) {\n  return {\n    json: {\n      postId,\n      route: 'skip',\n      errorMessage: 'Claude scoring response failed validation',\n      rawResponse: rawText,\n    },\n  };\n}\nconst inputTokens = Number(source.usage?.input_tokens ?? 0);\nconst outputTokens = Number(source.usage?.output_tokens ?? 0);\nconst inputCost = (inputTokens / 1000000) * 3.0;\nconst outputCost = (outputTokens / 1000000) * 15.0;\nconst totalCost = Number((inputCost + outputCost).toFixed(6));\nreturn {\n  json: {\n    postId,\n    score: Number(score.toFixed(2)),\n    recommendation,\n    dimensions,\n    reasoning,\n    improvement,\n    suggestedForGroups,\n    inputTokens,\n    outputTokens,\n    totalCost,\n    route: 'continue',\n  },\n};"
+      }
+    },
+    {
+      "id": "38dedced-276f-4dae-8936-febfd436dfcb",
+      "name": "Route Parse Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2000,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'skip' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "4da796cc-a83d-4f63-9a14-4d1a6aa4da7d",
+      "name": "Log Invalid Score JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        180
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "console.error(`Claude returned invalid score payload for post ${$json.postId ?? 'unknown'}: ${$json.errorMessage}`);\nreturn { json: $input.item.json };"
+      }
+    },
+    {
+      "id": "8038c093-20c6-4981-a3ba-a507d0b7f7e6",
+      "name": "Record API Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        420
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'score', inputTokens: $json.inputTokens, outputTokens: $json.outputTokens, costUsd: $json.totalCost, postId: $json.postId } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "7219c00e-0794-4ed8-9fdb-863442411f02",
+      "name": "Update Post Score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        420
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Parse Scorer Response').item.json.postId }}/score",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { scorerScore: $('Parse Scorer Response').item.json.score, scorerRecommendation: $('Parse Scorer Response').item.json.recommendation, scorerDimensions: $('Parse Scorer Response').item.json.dimensions, scorerReasoning: $('Parse Scorer Response').item.json.reasoning, scorerImprovement: $('Parse Scorer Response').item.json.improvement, suggestedForGroups: $('Parse Scorer Response').item.json.suggestedForGroups } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "60cb0bd1-081d-435a-9b77-049763b83171",
+      "name": "Log Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const parsed = $('Parse Scorer Response').item.json;\nconst source = $input.item.json;\nconst failed = source.error || (typeof source.statusCode === 'number' && source.statusCode >= 400);\nif (failed) {\n  console.error(`Failed to update score for post ${parsed.postId}: ${JSON.stringify(source)}`);\n  return { json: source };\n}\nconsole.log(`Scored post | postId=${parsed.postId} | score=${parsed.score.toFixed(2)} | recommendation=${parsed.recommendation} | costUsd=${parsed.totalCost.toFixed(6)}`);\nreturn { json: source };"
+      }
+    },
+    {
+      "id": "788f5385-767d-4867-95d5-3585b2d34b2e",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        160
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "89d33261-4cc3-4518-a82d-f91894fb6145",
+      "name": "Complete Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'completed' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "cb989b5a-e9df-4228-a979-af3258c83375",
+      "name": "Fail Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        120
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ce520a0d-b1cc-4a86-822e-7a02d26a2613",
+      "name": "Route Budget Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1560,
+        160
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'pause' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "b8d34364-a967-45d6-a1c9-c3c97076f028",
+      "name": "Pause Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        80
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $execution.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Scored Posts": {
+      "main": [
+        [
+          {
+            "node": "Extract Scored Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Scored Posts": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split In Batches": {
+      "main": [
+        [
+          {
+            "node": "Complete Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Evaluate Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluate Daily Budget": {
+      "main": [
+        [
+          {
+            "node": "Route Budget Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API Scoring": {
+      "main": [
+        [
+          {
+            "node": "Parse Scorer Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Scorer Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Scorer Response": {
+      "main": [
+        [
+          {
+            "node": "Route Parse Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Parse Result": {
+      "main": [
+        [
+          {
+            "node": "Log Invalid Score JSON",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record API Usage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Invalid Score JSON": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record API Usage": {
+      "main": [
+        [
+          {
+            "node": "Update Post Score",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Post Score": {
+      "main": [
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Result",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Result": {
+      "main": [
+        [
+          {
+            "node": "Split In Batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Fetch Scored Posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Budget Result": {
+      "main": [
+        [
+          {
+            "node": "Pause Run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Claude API Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}
