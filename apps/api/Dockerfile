@@ -39,5 +39,6 @@ ENV NODE_ENV=production
 RUN npm install -g pnpm@9.0.0
 WORKDIR /app
 COPY --from=builder /opt/api ./
+RUN pnpm install --prod
 EXPOSE 3001
 CMD ["node", "dist/main.js"]
