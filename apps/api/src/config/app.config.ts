@@ -2,16 +2,29 @@ import { registerAs } from '@nestjs/config';
 
 export interface AppConfig {
   readonly port: number;
+  appUrl: string;
   nodeEnv: string;
   jwtSecret: string;
   jwtExpiresIn: string;
   internalApiKey: string;
 }
 
+export interface FacebookConfig {
+  pageId: string;
+  accessToken: string;
+  mockMode: boolean;
+}
+
+export interface NotificationsConfig {
+  telegramBotToken: string;
+  telegramChatId: string;
+}
+
 export const appConfig = registerAs('app', (): AppConfig => {
   const port = parseInt(process.env['PORT'] ?? '3000', 10);
 
   return {
+    appUrl: process.env['APP_URL'] ?? `http://localhost:${port}`,
     nodeEnv: process.env['NODE_ENV'] ?? 'development',
     port,
     jwtSecret: process.env['JWT_SECRET'] ?? '',
@@ -19,3 +32,20 @@ export const appConfig = registerAs('app', (): AppConfig => {
     internalApiKey: process.env['INTERNAL_API_KEY'] ?? '',
   };
 });
+
+export const facebookConfig = registerAs(
+  'facebook',
+  (): FacebookConfig => ({
+    pageId: process.env['FACEBOOK_PAGE_ID'] ?? '',
+    accessToken: process.env['FACEBOOK_ACCESS_TOKEN'] ?? '',
+    mockMode: process.env['FACEBOOK_MOCK_MODE'] !== 'false',
+  }),
+);
+
+export const notificationsConfig = registerAs(
+  'notifications',
+  (): NotificationsConfig => ({
+    telegramBotToken: process.env['TELEGRAM_BOT_TOKEN'] ?? '',
+    telegramChatId: process.env['TELEGRAM_CHAT_ID'] ?? '',
+  }),
+);

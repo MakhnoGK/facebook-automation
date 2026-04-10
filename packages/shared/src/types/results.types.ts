@@ -29,6 +29,7 @@ export interface PostInsightsResult {
   reactionsWow: number;
   comments: number;
   shares: number;
+  engagementRate: number;
 }
 
 export interface RawArticle {

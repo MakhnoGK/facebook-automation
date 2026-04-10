@@ -161,6 +161,10 @@ export class PostsService {
     return this.postsRepository.getStats();
   }
 
+  async updatePostAfterPublish(post: PostEntity): Promise<PostEntity> {
+    return this.postsRepository.save(post);
+  }
+
   async uploadImage(
     id: number,
     imageBuffer: Buffer,

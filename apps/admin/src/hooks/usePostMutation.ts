@@ -22,6 +22,11 @@ interface MutationContext {
   statsSnapshot: PostStats | undefined;
 }
 
+interface PublishPostResponse {
+  status: 'published' | 'fb_rejected' | 'fb_failed';
+  fbPostId?: string;
+}
+
 function isPostsListQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is ReturnType<typeof postsKeys.list> {
@@ -339,6 +344,44 @@ export function useUpdatePostMutation() {
     },
     onSuccess: () => {
       toast.success('Saved');
+    },
+    onSettled: async () => {
+      await invalidateAll();
+    },
+  });
+}
+
+export function usePublishMutation() {
+  const { invalidateAll } = usePostCacheUpdater();
+
+  return useMutation({
+    mutationFn: async (post: Post) => {
+      const response = await api.post<PublishPostResponse>(
+        `/api/posts/${post.id}/publish`,
+      );
+
+      return response.data;
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error));
+    },
+    onSuccess: (result) => {
+      if (result.status === 'published') {
+        if (result.fbPostId?.startsWith('mock_')) {
+          toast.success(`Published (mock) ✓ ID: ${result.fbPostId}`);
+          return;
+        }
+
+        toast.success('Published to Facebook! 🎉');
+        return;
+      }
+
+      if (result.status === 'fb_rejected') {
+        toast.error('Facebook rejected this post');
+        return;
+      }
+
+      toast.error('Facebook API error — check Telegram');
     },
     onSettled: async () => {
       await invalidateAll();
