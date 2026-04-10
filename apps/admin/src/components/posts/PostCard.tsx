@@ -7,7 +7,11 @@ import {
   PencilIcon,
   XIcon,
 } from 'lucide-react';
-import { useApproveMutation, useRejectMutation } from '@/hooks/usePostMutation';
+import {
+  useApproveMutation,
+  usePublishMutation,
+  useRejectMutation,
+} from '@/hooks/usePostMutation';
 import { PostStatus, type Post } from '@/types/post.types';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -60,11 +64,15 @@ export function PostCard({ post }: PostCardProps) {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isRejectDialogOpen, setIsRejectDialogOpen] = useState(false);
   const approveMutation = useApproveMutation();
+  const publishMutation = usePublishMutation();
   const rejectMutation = useRejectMutation();
 
   const isPendingReview = post.status === PostStatus.PENDING_REVIEW;
+  const isApproved = post.status === PostStatus.APPROVED;
   const isApprovePending =
     approveMutation.isPending && approveMutation.variables?.id === post.id;
+  const isPublishing =
+    publishMutation.isPending && publishMutation.variables?.id === post.id;
   const isRejectPending =
     rejectMutation.isPending && rejectMutation.variables?.post.id === post.id;
 
@@ -207,6 +215,18 @@ export function PostCard({ post }: PostCardProps) {
               <CheckIcon />
               {isApprovePending ? 'Approving...' : 'Approve'}
             </Button>
+            {isApproved ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                className="bg-blue-600 hover:bg-blue-700"
+                onClick={() => void publishMutation.mutateAsync(post)}
+                disabled={isPublishing}
+              >
+                {isPublishing ? 'Publishing...' : 'Publish →'}
+              </Button>
+            ) : null}
           </div>
         </CardFooter>
       </Card>
