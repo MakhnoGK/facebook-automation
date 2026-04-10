@@ -32,13 +32,13 @@ COPY --from=dependencies /workspace/packages/shared/node_modules /workspace/pack
 COPY . .
 RUN pnpm --filter @facebook-automation/shared build
 RUN pnpm --filter @facebook-automation/api build
-RUN pnpm --filter=@facebook-automation/api deploy --prod /opt/api
 
 FROM node:20-alpine AS production
 ENV NODE_ENV=production
-RUN npm install -g pnpm@9.0.0
-WORKDIR /app
-COPY --from=builder /opt/api ./
-RUN pnpm install --prod
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+WORKDIR /workspace
+COPY --from=builder /pnpm /pnpm
+COPY --from=builder /workspace ./
 EXPOSE 3001
-CMD ["node", "dist/main.js"]
+CMD ["node", "apps/api/dist/main.js"]
