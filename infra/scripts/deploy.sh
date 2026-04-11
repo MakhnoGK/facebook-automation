@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+export DOCKER_CONFIG=~/.docker-ci
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
