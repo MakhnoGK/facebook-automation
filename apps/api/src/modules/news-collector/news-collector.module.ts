@@ -1,18 +1,21 @@
 import { Module } from '@nestjs/common';
 import {
   ARXIV_NEWS_COLLECTOR_TOKEN,
-  HACKER_NEWS_COLLECTOR_TOKEN,
+  DEVTO_NEWS_COLLECTOR_TOKEN,
+  NASA_APOD_COLLECTOR_TOKEN,
   REDDIT_NEWS_COLLECTOR_TOKEN,
 } from '@facebook-automation/shared';
 import { ArxivCollectorService } from './arxiv-collector.service';
-import { HackerNewsCollectorService } from './hacker-news-collector.service';
+import { DevtoCollectorService } from './devto-collector.service';
+import { NasaApodCollectorService } from './nasa-apod-collector.service';
 import { NewsOrchestratorService } from './news-orchestrator.service';
 import { RedditCollectorService } from './reddit-collector.service';
 
 @Module({
   providers: [
     ArxivCollectorService,
-    HackerNewsCollectorService,
+    DevtoCollectorService,
+    NasaApodCollectorService,
     RedditCollectorService,
     NewsOrchestratorService,
     {
@@ -20,8 +23,12 @@ import { RedditCollectorService } from './reddit-collector.service';
       useExisting: ArxivCollectorService,
     },
     {
-      provide: HACKER_NEWS_COLLECTOR_TOKEN,
-      useExisting: HackerNewsCollectorService,
+      provide: DEVTO_NEWS_COLLECTOR_TOKEN,
+      useExisting: DevtoCollectorService,
+    },
+    {
+      provide: NASA_APOD_COLLECTOR_TOKEN,
+      useExisting: NasaApodCollectorService,
     },
     {
       provide: REDDIT_NEWS_COLLECTOR_TOKEN,
@@ -31,7 +38,8 @@ import { RedditCollectorService } from './reddit-collector.service';
   exports: [
     NewsOrchestratorService,
     ARXIV_NEWS_COLLECTOR_TOKEN,
-    HACKER_NEWS_COLLECTOR_TOKEN,
+    DEVTO_NEWS_COLLECTOR_TOKEN,
+    NASA_APOD_COLLECTOR_TOKEN,
     REDDIT_NEWS_COLLECTOR_TOKEN,
   ],
 })

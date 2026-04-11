@@ -2,12 +2,12 @@ import { Injectable, NotImplementedException } from '@nestjs/common';
 import type { INewsCollector, RawArticle } from '@facebook-automation/shared';
 
 @Injectable()
-export class HackerNewsCollectorService implements INewsCollector {
-  readonly sourceName = 'hackernews';
+export class NasaApodCollectorService implements INewsCollector {
+  readonly sourceName = 'nasa_apod';
 
   async collect(): Promise<RawArticle[]> {
     throw new NotImplementedException(
-      'HackerNewsCollectorService.collect is not implemented yet.',
+      'NasaApodCollectorService.collect is not implemented yet.',
     );
   }
 }
