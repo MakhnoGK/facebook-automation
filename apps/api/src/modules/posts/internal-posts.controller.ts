@@ -19,6 +19,7 @@ import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard'
 import { CreatePostContentVersionDto } from './dto/create-post-content-version.dto';
 import { CreatePostImageDto } from './dto/create-post-image.dto';
 import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
+import { UpdateInternalPostDto } from './dto/update-internal-post.dto';
 import { UpdateActivePostVersionScoreDto } from './dto/update-active-post-version-score.dto';
 import { PostContentVersionEntity } from './entities/post-content-version.entity';
 import { PostImageEntity } from './entities/post-image.entity';
@@ -95,5 +96,21 @@ export class InternalPostsController {
     @Body() dto: RegeneratePostContentDto,
   ): Promise<void> {
     await this.postsService.triggerRegeneration(id, dto);
+  }
+
+  @Patch(':id')
+  @ApiOperation({
+    summary: 'Update internal post fields such as status or researched sources',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post updated successfully',
+    type: Object,
+  })
+  async updateInternalPost(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateInternalPostDto,
+  ) {
+    return this.postsService.updateInternalPost(id, dto);
   }
 }

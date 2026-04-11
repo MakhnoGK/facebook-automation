@@ -12,12 +12,17 @@ import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
 import type { AppConfig } from '../../config/app.config';
 import type { JsonObject } from '../../database/types/json.types';
 import { FindPostsResponseDto } from './dto/find-posts-response.dto';
+import { CreateManualPostDto } from './dto/create-manual-post.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { PostStatsDto } from './dto/post-stats.dto';
 import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
 import { RejectPostDto } from './dto/reject-post.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
+import {
+  UpdateInternalPostDto,
+  type PostSourceReferenceDto,
+} from './dto/update-internal-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
 import { ActivePostVersionNotFoundException } from './exceptions/active-post-version-not-found.exception';
@@ -49,6 +54,63 @@ export class PostsService {
     }
     const post = await this.postsRepository.create(dto);
     return { id: post.id, isDuplicate: false };
+  }
+
+  async createManualPost(dto: CreateManualPostDto): Promise<PostEntity> {
+    const createDto =
+      dto.sourceUrl !== undefined
+        ? {
+            rawContext: dto.rawContext,
+            sourceUrl: dto.sourceUrl,
+          }
+        : {
+            rawContext: dto.rawContext,
+          };
+    const post = await this.postsRepository.createManualAssisted(createDto);
+
+    const appConfig = this.configService.get('app', { infer: true });
+
+    if (appConfig.n8nWebhookUrl === '') {
+      throw new InternalServerErrorException(
+        'N8N_WEBHOOK_URL is not configured',
+      );
+    }
+
+    const manualWebhookUrl = this.resolveManualGenerateWebhookUrl(
+      appConfig.n8nWebhookUrl,
+    );
+
+    let response: Response;
+
+    try {
+      response = await fetch(manualWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          postId: post.id,
+          rawContext: dto.rawContext.trim(),
+          sourceUrl: dto.sourceUrl?.trim() || null,
+        }),
+      });
+    } catch (error) {
+      throw new BadGatewayException(
+        `Failed to reach manual generate webhook at ${manualWebhookUrl}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `Failed to trigger manual generate webhook at ${manualWebhookUrl}. HTTP ${response.status}`,
+      );
+    }
+
+    this.logger.log(`Triggered manual generate webhook for post ${post.id}`);
+
+    return this.hydratePostForRead(post);
   }
 
   async findAll(filters: PostFiltersDto): Promise<FindPostsResponseDto> {
@@ -176,6 +238,26 @@ export class PostsService {
     return this.postsRepository.save(post);
   }
 
+  async updateInternalPost(
+    id: number,
+    dto: UpdateInternalPostDto,
+  ): Promise<PostEntity> {
+    const post = await this.findById(id);
+
+    if (dto.status !== undefined) {
+      post.status = dto.status;
+    }
+
+    if (dto.sources !== undefined) {
+      post.sources = dto.sources.map((source) => ({
+        url: source.url,
+        title: source.title,
+      })) as JsonObject[];
+    }
+
+    return this.postsRepository.save(post);
+  }
+
   async getStats(): Promise<PostStatsDto> {
     return this.postsRepository.getStats();
   }
@@ -290,6 +372,30 @@ export class PostsService {
     }
 
     url.pathname = `${normalizedPath}/webhook/regenerate-content`;
+    return url.toString();
+  }
+
+  private resolveManualGenerateWebhookUrl(rawUrl: string): string {
+    const url = new URL(rawUrl);
+    const normalizedPath = url.pathname.replace(/\/$/, '');
+
+    if (
+      normalizedPath === '/webhook/manual-generate' ||
+      normalizedPath === '/webhook-test/manual-generate'
+    ) {
+      return url.toString();
+    }
+
+    if (normalizedPath === '') {
+      url.pathname = '/webhook/manual-generate';
+      return url.toString();
+    }
+
+    if (normalizedPath.includes('/webhook/')) {
+      return url.toString();
+    }
+
+    url.pathname = `${normalizedPath}/webhook/manual-generate`;
     return url.toString();
   }
 

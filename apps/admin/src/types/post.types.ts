@@ -10,6 +10,11 @@ export enum PostStatus {
   FB_REJECTED = 'fb_rejected',
 }
 
+export interface PostSourceReference {
+  url: string;
+  title: string;
+}
+
 export interface ScorerDimensions {
   [key: string]: number;
   hook: number;
@@ -19,18 +24,22 @@ export interface ScorerDimensions {
   share_worthiness: number;
 }
 
-export type PostSourceName = 'arxiv' | 'hackernews' | 'reddit';
+export type PostSourceName = 'arxiv' | 'devto' | 'nasa_apod' | 'reddit' | 'manual';
 export type PostRecommendation = 'top' | 'standard' | 'review';
+export type PostCreatedBy = 'automated' | 'manual_assisted';
 
 export interface Post {
   id: number;
   sourceUrl: string;
   sourceTitle: string;
   sourceName: PostSourceName;
+  rawContent: string;
   generatedText: string | null;
   imageUrl: string | null;
   imagePrompt: string | null;
   status: PostStatus;
+  createdBy: PostCreatedBy;
+  sources: PostSourceReference[];
   scorerScore: number | null;
   scorerRecommendation: PostRecommendation | null;
   scorerDimensions: ScorerDimensions | null;
@@ -80,6 +89,11 @@ export interface UpdatePostPayload {
   generatedText?: string;
   imagePrompt?: string;
   scheduledAt?: string | null;
+}
+
+export interface CreateManualPostPayload {
+  rawContext: string;
+  sourceUrl?: string;
 }
 
 export type PostVersionCreatedBy =

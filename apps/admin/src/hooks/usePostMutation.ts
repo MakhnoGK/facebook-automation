@@ -4,6 +4,7 @@ import { api, getApiErrorMessage } from '@/lib/api';
 import { postsKeys } from '@/hooks/usePosts';
 import { PostStatus } from '@/types/post.types';
 import type {
+  CreateManualPostPayload,
   PaginatedResponse,
   Post,
   PostStats,
@@ -385,6 +386,30 @@ export function usePublishMutation() {
     },
     onSettled: async () => {
       await invalidateAll();
+    },
+  });
+}
+
+export function useCreateManualPostMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: CreateManualPostPayload) => {
+      const response = await api.post<Post>('/api/posts/manual', payload);
+
+      return response.data;
+    },
+    onError: (error) => {
+      toast.error(getApiErrorMessage(error));
+    },
+    onSuccess: () => {
+      toast.success('Пост створено — очікуйте результату генерації');
+    },
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: postsKeys.all }),
+        queryClient.invalidateQueries({ queryKey: postsKeys.stats }),
+      ]);
     },
   });
 }

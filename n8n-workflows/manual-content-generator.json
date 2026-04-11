@@ -1,0 +1,755 @@
+{
+  "id": "8a9402c4-a0b1-4b16-a0d6-6c0840949e21",
+  "name": "Manual Content Generator",
+  "nodes": [
+    {
+      "id": "d670a94e-f840-4b57-84d2-f381b75d566f",
+      "name": "Manual Generate Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        220,
+        320
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "manual-generate",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "7cdf7681-d807-4dfb-98e5-d50fa4fe2eb6",
+      "name": "Normalize Manual Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        320
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $input.item.json?.body ?? $input.item.json;\nconst postId = Number(payload?.postId);\nconst rawContext = typeof payload?.rawContext === 'string' ? payload.rawContext.trim() : '';\nconst sourceUrl = typeof payload?.sourceUrl === 'string' ? payload.sourceUrl.trim() : '';\nif (!Number.isInteger(postId) || postId <= 0) {\n  return { json: { route: 'error', postId: Number.isInteger(postId) ? postId : 0, error: 'Invalid postId for manual generation workflow' } };\n}\nif (rawContext.length < 10 || rawContext.length > 1000) {\n  return { json: { route: 'error', postId, error: 'rawContext must be between 10 and 1000 characters' } };\n}\nreturn { json: { route: 'continue', postId, rawContext, sourceUrl: sourceUrl || null } };"
+      }
+    },
+    {
+      "id": "6d6a5c3f-4da0-4d32-8bf7-3dc3b3b2ddd1",
+      "name": "Route Input",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        660,
+        320
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'error' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "eb86a0dc-7ad7-4f2d-b8ca-fd5953c786d4",
+      "name": "Research Topic",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        420
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "web-search-2025-03-05"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'claude-sonnet-4-5', max_tokens: 2200, system: 'You are a research assistant for a Ukrainian science and technology Facebook page. Your goal is to find a specific recent news article or event related to the input hint — not general background information. Search for a concrete story: a product launch, announcement, interview, funding round, or news item published recently. Extract specific facts: names, dates, numbers, quotes. If no specific recent article is found, state that clearly in enrichedContext instead of returning generic background. Then call the return_research_result tool. Keep enrichedContext under 1800 characters, plain text only, no markdown, no code fences, no bullet lists, no bold formatting. Include at most 5 sources, and keep each source title concise.', messages: [ { role: 'user', content: $json.rawContext } ], tools: [ { type: 'web_search_20250305', name: 'web_search', max_uses: 5 }, { name: 'return_research_result', description: 'Return the researched context and compact source list as structured output.', input_schema: { type: 'object', properties: { enrichedContext: { type: 'string' }, sources: { type: 'array', items: { type: 'object', properties: { url: { type: 'string' }, title: { type: 'string' } }, required: ['url', 'title'], additionalProperties: false }, maxItems: 5 } }, required: ['enrichedContext', 'sources'], additionalProperties: false } } ] } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "bfa6d1fa-ee94-4704-acfb-8bd0fd80c6d0",
+      "name": "Parse Research Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const input = $input.item.json;\nconst original = $('Normalize Manual Input').item.json;\nif (input.error || (typeof input.statusCode === 'number' && input.statusCode >= 400)) {\n  return { json: { postId: original.postId, route: 'error', error: input.error?.message ?? input.message ?? input.body?.error?.message ?? JSON.stringify(input.body ?? input) } };\n}\nconst toolUse = Array.isArray(input.content)\n  ? [...input.content].reverse().find((entry) => entry?.type === 'tool_use' && entry?.name === 'return_research_result' && entry?.input)\n  : null;\nconst textContent = Array.isArray(input.content)\n  ? input.content\n      .filter((entry) => entry?.type === 'text' && typeof entry.text === 'string')\n      .map((entry) => entry.text.trim())\n      .filter((entry) => entry !== '')\n      .join('\\n')\n      .trim()\n  : '';\nconst parseFallbackJson = () => {\n  if (!textContent) {\n    return null;\n  }\n  const fenceStart = textContent.indexOf('```json');\n  const fenceEnd = fenceStart === -1 ? -1 : textContent.indexOf('```', fenceStart + 7);\n  const searchStart = fenceStart === -1 ? 0 : fenceStart;\n  const firstBrace = textContent.indexOf('{', searchStart);\n  const lastBrace = textContent.lastIndexOf('}');\n  const jsonCandidate = fenceStart !== -1 && fenceEnd > firstBrace && firstBrace !== -1\n    ? textContent.slice(firstBrace, fenceEnd).trim()\n    : firstBrace !== -1 && lastBrace > firstBrace\n      ? textContent.slice(firstBrace, lastBrace + 1).trim()\n      : '';\n  if (!jsonCandidate) {\n    return null;\n  }\n  try {\n    return JSON.parse(jsonCandidate);\n  } catch {\n    return null;\n  }\n};\nconst parsed = toolUse?.input ?? parseFallbackJson();\nif (!parsed) {\n  return { json: { postId: original.postId, route: 'error', error: 'Research response did not include return_research_result tool output or parseable JSON fallback', rawResponse: (textContent || JSON.stringify(input.content ?? input)).slice(0, 2000) } };\n}\nconst enrichedContext = typeof parsed?.enrichedContext === 'string' ? parsed.enrichedContext.trim() : '';\nconst sourceEntries = Array.isArray(parsed?.sources) ? parsed.sources : [];\nconst sources = sourceEntries\n  .filter((entry) => entry && typeof entry.url === 'string' && typeof entry.title === 'string')\n  .map((entry) => ({ url: String(entry.url).trim(), title: String(entry.title).trim() }))\n  .filter((entry) => entry.url !== '' && entry.title !== '')\n  .slice(0, 5);\nif (!enrichedContext) {\n  return { json: { postId: original.postId, route: 'error', error: 'Research response did not include enrichedContext', rawResponse: (textContent || JSON.stringify(parsed)).slice(0, 2000) } };\n}\nreturn { json: { ...original, route: 'continue', enrichedContext: enrichedContext.slice(0, 1800), sources } };"
+      }
+    },
+    {
+      "id": "6c49dbd9-260a-4ec4-86fb-bba841fa5090",
+      "name": "Route Research Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1340,
+        420
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'error' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "e2810294-93a0-463f-bd7a-65cc76e0c990",
+      "name": "Save Sources",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        500
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { sources: $json.sources } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "bcecae64-0d79-468f-ba1a-fc06ab22987a",
+      "name": "Generate Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        500
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write a news-style post based on the specific article or event from the researched context. Do NOT write a general introduction, welcome post, or page overview — every post must be tied to a concrete fact, story, or event. postText must be 150-300 words, open with the most interesting specific fact or news hook, use simple language, end with a question, and include 3-5 hashtags. If a source URL is provided, the post should reference or link to it. imagePrompt must be in English and suitable for editorial illustration. Then call the return_generated_post tool.', messages: [ { role: 'user', content: `Create a Facebook post from this researched context.\\n\\nOriginal hint:\\n${$('Parse Research Result').item.json.rawContext}\\n\\nResearched context:\\n${$('Parse Research Result').item.json.enrichedContext}\\n\\nOptional source URL:\\n${$('Parse Research Result').item.json.sourceUrl ?? 'n/a'}` } ], tools: [ { name: 'return_generated_post', description: 'Return the final Facebook post copy and the matching image prompt as structured output.', input_schema: { type: 'object', properties: { postText: { type: 'string' }, imagePrompt: { type: 'string' } }, required: ['postText', 'imagePrompt'], additionalProperties: false } } ], tool_choice: { type: 'tool', name: 'return_generated_post' } } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5b541fb5-faad-48a0-84c2-e6d353af6bf4",
+      "name": "Parse Generated Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        500
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const input = $input.item.json;\nconst original = $('Parse Research Result').item.json;\nif (input.error || (typeof input.statusCode === 'number' && input.statusCode >= 400)) {\n  return { json: { postId: original.postId, route: 'error', error: input.error?.message ?? input.message ?? input.body?.error?.message ?? JSON.stringify(input.body ?? input) } };\n}\nconst toolUse = Array.isArray(input.content)\n  ? [...input.content].reverse().find((entry) => entry?.type === 'tool_use' && entry?.name === 'return_generated_post' && entry?.input)\n  : null;\nconst textContent = Array.isArray(input.content)\n  ? input.content\n      .filter((entry) => entry?.type === 'text' && typeof entry.text === 'string')\n      .map((entry) => entry.text.trim())\n      .filter((entry) => entry !== '')\n      .join('\\n')\n      .trim()\n  : '';\nconst parseFallbackJson = () => {\n  if (!textContent) {\n    return null;\n  }\n  const fenceStart = textContent.indexOf('```json');\n  const fenceEnd = fenceStart === -1 ? -1 : textContent.indexOf('```', fenceStart + 7);\n  const searchStart = fenceStart === -1 ? 0 : fenceStart;\n  const firstBrace = textContent.indexOf('{', searchStart);\n  const lastBrace = textContent.lastIndexOf('}');\n  const jsonCandidate = fenceStart !== -1 && fenceEnd > firstBrace && firstBrace !== -1\n    ? textContent.slice(firstBrace, fenceEnd).trim()\n    : firstBrace !== -1 && lastBrace > firstBrace\n      ? textContent.slice(firstBrace, lastBrace + 1).trim()\n      : '';\n  if (!jsonCandidate) {\n    return null;\n  }\n  try {\n    return JSON.parse(jsonCandidate);\n  } catch {\n    return null;\n  }\n};\nconst parsed = toolUse?.input ?? parseFallbackJson();\nif (!parsed) {\n  return { json: { postId: original.postId, route: 'error', error: 'Generated response did not include return_generated_post tool output or parseable JSON fallback', rawResponse: (textContent || JSON.stringify(input.content ?? input)).slice(0, 2000) } };\n}\nconst postText = typeof parsed?.postText === 'string' ? parsed.postText.trim() : '';\nconst imagePrompt = typeof parsed?.imagePrompt === 'string' ? parsed.imagePrompt.trim() : '';\nif (!postText || !imagePrompt) {\n  return { json: { postId: original.postId, route: 'error', error: 'Generated content did not include postText and imagePrompt', rawResponse: (textContent || JSON.stringify(parsed)).slice(0, 2000) } };\n}\nreturn { json: { ...original, route: 'continue', postText, imagePrompt } };"
+      }
+    },
+    {
+      "id": "9c9f146d-560b-45a7-8ccd-f4c8a0d9e29d",
+      "name": "Route Generated Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2220,
+        500
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'error' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "bca86738-e8a0-4689-b42f-5a6f4adb95ae",
+      "name": "Save Generated Version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        580
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}/versions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { textContent: $json.postText, imagePrompt: $json.imagePrompt, createdBy: 'automated' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a0d4eb09-2c96-46ec-b553-ffdf8eb086b3",
+      "name": "Score Content",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        580
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content analyst for a Ukrainian tech/science Facebook page. Evaluate the post and then call the return_score_result tool with the full score payload.', messages: [ { role: 'user', content: `Evaluate this Facebook post for a Ukrainian tech/science audience.\\n\\nScoring criteria (1-10): hook, clarity, engagement_potential, topic_relevance, share_worthiness.\\n\\nWeighted score formula: hook*0.25 + clarity*0.20 + engagement_potential*0.25 + topic_relevance*0.15 + share_worthiness*0.15\\n\\nRecommendation rules: >= 8.5 => top, >= 6.0 => standard, else review.\\n\\nPost:\\n${$('Parse Generated Content').item.json.postText}` } ], tools: [ { name: 'return_score_result', description: 'Return the structured scoring result for the post.', input_schema: { type: 'object', properties: { score: { type: 'number' }, recommendation: { type: 'string', enum: ['top', 'standard', 'review'] }, dimensions: { type: 'object', properties: { hook: { type: 'integer' }, clarity: { type: 'integer' }, engagement_potential: { type: 'integer' }, topic_relevance: { type: 'integer' }, share_worthiness: { type: 'integer' } }, required: ['hook', 'clarity', 'engagement_potential', 'topic_relevance', 'share_worthiness'], additionalProperties: false }, reasoning: { type: 'string' }, improvement: { type: 'string' }, suggested_for_groups: { type: 'boolean' } }, required: ['score', 'recommendation', 'dimensions', 'reasoning', 'improvement', 'suggested_for_groups'], additionalProperties: false } } ], tool_choice: { type: 'tool', name: 'return_score_result' } } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "ac1d0af7-2d38-4105-8819-961988254881",
+      "name": "Parse Score Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        580
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const input = $input.item.json;\nconst original = $('Parse Generated Content').item.json;\nif (input.error || (typeof input.statusCode === 'number' && input.statusCode >= 400)) {\n  return { json: { postId: original.postId, route: 'error', error: input.error?.message ?? input.message ?? input.body?.error?.message ?? JSON.stringify(input.body ?? input) } };\n}\nconst toolUse = Array.isArray(input.content)\n  ? [...input.content].reverse().find((entry) => entry?.type === 'tool_use' && entry?.name === 'return_score_result' && entry?.input)\n  : null;\nconst textContent = Array.isArray(input.content)\n  ? input.content\n      .filter((entry) => entry?.type === 'text' && typeof entry.text === 'string')\n      .map((entry) => entry.text.trim())\n      .filter((entry) => entry !== '')\n      .join('\\n')\n      .trim()\n  : '';\nconst parseFallbackJson = () => {\n  if (!textContent) {\n    return null;\n  }\n  const fenceStart = textContent.indexOf('```json');\n  const fenceEnd = fenceStart === -1 ? -1 : textContent.indexOf('```', fenceStart + 7);\n  const searchStart = fenceStart === -1 ? 0 : fenceStart;\n  const firstBrace = textContent.indexOf('{', searchStart);\n  const lastBrace = textContent.lastIndexOf('}');\n  const jsonCandidate = fenceStart !== -1 && fenceEnd > firstBrace && firstBrace !== -1\n    ? textContent.slice(firstBrace, fenceEnd).trim()\n    : firstBrace !== -1 && lastBrace > firstBrace\n      ? textContent.slice(firstBrace, lastBrace + 1).trim()\n      : '';\n  if (!jsonCandidate) {\n    return null;\n  }\n  try {\n    return JSON.parse(jsonCandidate);\n  } catch {\n    return null;\n  }\n};\nconst parsed = toolUse?.input ?? parseFallbackJson();\nif (!parsed) {\n  return { json: { postId: original.postId, route: 'error', error: 'Score response did not include return_score_result tool output or parseable JSON fallback', rawResponse: (textContent || JSON.stringify(input.content ?? input)).slice(0, 2000) } };\n}\nconst score = Number(parsed?.score);\nconst recommendation = typeof parsed?.recommendation === 'string' ? parsed.recommendation.trim() : '';\nconst dimensions = parsed?.dimensions;\nconst reasoning = typeof parsed?.reasoning === 'string' ? parsed.reasoning.trim() : '';\nconst improvement = typeof parsed?.improvement === 'string' ? parsed.improvement.trim() : '';\nconst suggestedForGroups = parsed?.suggested_for_groups;\nconst keys = ['hook', 'clarity', 'engagement_potential', 'topic_relevance', 'share_worthiness'];\nconst validDimensions = typeof dimensions === 'object' && dimensions !== null && !Array.isArray(dimensions) && keys.every((key) => Number.isInteger(dimensions[key]) && dimensions[key] >= 1 && dimensions[key] <= 10);\nif (!Number.isFinite(score) || score < 0 || score > 10 || !['top', 'standard', 'review'].includes(recommendation) || !validDimensions || !reasoning || !improvement || typeof suggestedForGroups !== 'boolean') {\n  return { json: { postId: original.postId, route: 'error', error: 'Score response failed validation', rawResponse: (textContent || JSON.stringify(parsed)).slice(0, 2000) } };\n}\nreturn { json: { ...original, route: 'continue', score: Number(score.toFixed(2)), recommendation, dimensions, reasoning, improvement, suggestedForGroups } };"
+      }
+    },
+    {
+      "id": "dff91fe0-c33a-42fa-b1eb-1d61a4f7251b",
+      "name": "Route Score Result",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3100,
+        580
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'error' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "a23cde73-f860-41cb-bc8d-3c9e12d03d0d",
+      "name": "Update Score",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3320,
+        660
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}/versions/active/score",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { score: { value: $json.score, recommendation: $json.recommendation, dimensions: $json.dimensions, reasoning: $json.reasoning, suggestedForGroups: $json.suggestedForGroups }, scorerSuggestions: $json.improvement } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e0f7dc77-2070-4db0-8c27-ab23601f173d",
+      "name": "Set Pending Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3540,
+        660
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Score Result').item.json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'pending_review' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e09223d3-b1bb-4c2b-a678-49cf9644dfc8",
+      "name": "Notify Success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3760,
+        660
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `📝 Ручний пост #${$('Parse Score Result').item.json.postId} готовий до ревью` } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b25dfaa8-7727-44d3-b561-b12952426f54",
+      "name": "Prepare Failure Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3320,
+        220
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $input.item.json;\nconst postId = Number(payload?.postId ?? $('Normalize Manual Input').item.json.postId ?? 0);\nconst errorMessage = payload?.error ?? payload?.error?.message ?? payload?.message ?? payload?.body?.error?.message ?? payload?.body?.message ?? JSON.stringify(payload?.body ?? payload).slice(0, 1500);\nreturn { json: { postId, error: typeof errorMessage === 'string' ? errorMessage : JSON.stringify(errorMessage) } };"
+      }
+    },
+    {
+      "id": "e832cb62-f071-4d6b-a166-36e4c33c43ef",
+      "name": "Reset To Draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3540,
+        220
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'draft' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5714ab8e-c1a5-4949-b518-09adb2e17a85",
+      "name": "Notify Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3760,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ Ручний пост #${$('Prepare Failure Payload').item.json.postId} не вдалося підготувати. ${$('Prepare Failure Payload').item.json.error}` } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Manual Generate Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Manual Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Manual Input": {
+      "main": [
+        [
+          {
+            "node": "Route Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Input": {
+      "main": [
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Research Topic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Research Topic": {
+      "main": [
+        [
+          {
+            "node": "Parse Research Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Research Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Research Result": {
+      "main": [
+        [
+          {
+            "node": "Route Research Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Research Result": {
+      "main": [
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Sources": {
+      "main": [
+        [
+          {
+            "node": "Generate Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Content": {
+      "main": [
+        [
+          {
+            "node": "Parse Generated Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Generated Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Generated Content": {
+      "main": [
+        [
+          {
+            "node": "Route Generated Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Generated Result": {
+      "main": [
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save Generated Version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Generated Version": {
+      "main": [
+        [
+          {
+            "node": "Score Content",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score Content": {
+      "main": [
+        [
+          {
+            "node": "Parse Score Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Score Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Score Result": {
+      "main": [
+        [
+          {
+            "node": "Route Score Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Score Result": {
+      "main": [
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Score": {
+      "main": [
+        [
+          {
+            "node": "Set Pending Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Pending Review": {
+      "main": [
+        [
+          {
+            "node": "Notify Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Failure Payload": {
+      "main": [
+        [
+          {
+            "node": "Reset To Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset To Draft": {
+      "main": [
+        [
+          {
+            "node": "Notify Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1",
+    "timezone": "Europe/Kiev"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}

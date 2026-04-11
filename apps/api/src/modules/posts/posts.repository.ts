@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { randomUUID } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { PostEntity, PostSourceName } from './entities/post.entity';
@@ -21,6 +22,11 @@ export interface PostStats {
   published: number;
   rejected: number;
   suggestedForGroups: number;
+}
+
+export interface CreateManualAssistedPostDto {
+  rawContext: string;
+  sourceUrl?: string;
 }
 
 @Injectable()
@@ -53,6 +59,30 @@ export class PostsRepository {
       publishedAt: new Date(dto.publishedAt),
       status: PostStatus.DRAFT,
     });
+    return this.postRepository.save(post);
+  }
+
+  async createManualAssisted(
+    dto: CreateManualAssistedPostDto,
+  ): Promise<PostEntity> {
+    const now = new Date();
+    const normalizedContext = dto.rawContext.trim();
+    const normalizedSourceUrl = dto.sourceUrl?.trim();
+    const sourceTitle = this.buildManualSourceTitle(normalizedContext);
+    const post = this.postRepository.create({
+      sourceUrl:
+        normalizedSourceUrl !== undefined && normalizedSourceUrl !== ''
+          ? normalizedSourceUrl
+          : `manual://assisted/${randomUUID()}`,
+      sourceTitle,
+      sourceName: PostSourceName.MANUAL,
+      rawContent: normalizedContext,
+      publishedAt: now,
+      status: PostStatus.DRAFT,
+      createdBy: 'manual_assisted',
+      sources: [],
+    });
+
     return this.postRepository.save(post);
   }
 
@@ -184,5 +214,18 @@ export class PostsRepository {
       rejected: Number(rawStats?.rejected ?? 0),
       suggestedForGroups: Number(rawStats?.suggestedForGroups ?? 0),
     };
+  }
+
+  private buildManualSourceTitle(rawContext: string): string {
+    const normalized = rawContext
+      .split(/\r?\n/u)
+      .map((line) => line.trim())
+      .find((line) => line !== '');
+
+    if (!normalized) {
+      return 'Manual assisted post';
+    }
+
+    return normalized.slice(0, 500);
   }
 }

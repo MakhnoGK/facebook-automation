@@ -245,13 +245,23 @@
       ],
       "parameters": {
         "conditions": {
-          "number": [
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
             {
-              "value1": "={{ $json.days_remaining }}",
-              "operation": "smallerEqual",
-              "value2": 7
+              "id": "expiry-check",
+              "leftValue": "={{ $json.days_remaining }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
             }
-          ]
+          ],
+          "combinator": "and"
         }
       }
     },

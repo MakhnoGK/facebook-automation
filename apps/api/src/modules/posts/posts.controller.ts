@@ -29,6 +29,7 @@ import {
 import type { Request, Response } from 'express';
 import { CreateRawPostDto } from '@facebook-automation/shared';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { CreateManualPostDto } from './dto/create-manual-post.dto';
 import { FindPostsResponseDto } from './dto/find-posts-response.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { PostStatsDto } from './dto/post-stats.dto';
@@ -91,6 +92,22 @@ export class PostsController {
       res.status(HttpStatus.OK);
     }
     return result;
+  }
+
+  @Post('manual')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Create a semi-manual draft post and trigger assisted generation',
+  })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Manual-assisted post created and queued for generation',
+    type: PostEntity,
+  })
+  async createManualPost(
+    @Body() dto: CreateManualPostDto,
+  ): Promise<PostEntity> {
+    return this.postsService.createManualPost(dto);
   }
 
   @Get('stats')

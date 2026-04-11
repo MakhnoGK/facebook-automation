@@ -68,6 +68,8 @@ export class PublishService {
           imageBuffer,
           imageMimeType,
         );
+        // TODO(phase4-comments): if post.sources?.length > 0
+        // -> post first comment with link to post.sources[0].url
 
         post.status = PostStatus.PUBLISHED;
         post.fbStatus = FacebookPostStatus.PUBLISHED;

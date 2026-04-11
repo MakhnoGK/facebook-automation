@@ -39,10 +39,14 @@ function getSourceLabel(sourceName: Post['sourceName']): string {
   switch (sourceName) {
     case 'arxiv':
       return 'arXiv';
-    case 'hackernews':
-      return 'Hacker News';
+    case 'devto':
+      return 'Dev.to';
+    case 'nasa_apod':
+      return 'NASA APOD';
     case 'reddit':
       return 'Reddit';
+    case 'manual':
+      return 'Manual';
     default:
       return sourceName;
   }
@@ -89,6 +93,12 @@ export function PostCard({ post }: PostCardProps) {
               <Badge variant="outline">
                 {getSourceLabel(post.sourceName)}
               </Badge>
+
+              {post.createdBy === 'manual_assisted' ? (
+                <Badge variant="secondary">
+                  Manual assisted
+                </Badge>
+              ) : null}
 
               {post.scorerRecommendation ? (
                 <Badge variant={getRecommendationVariant(post)}>

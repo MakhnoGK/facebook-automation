@@ -8,6 +8,7 @@ import type {
   PostStats,
   PostsQueryFilters,
 } from '@/types/post.types';
+import { PostStatus } from '@/types/post.types';
 
 export const postsKeys = {
   all: ['posts'] as const,
@@ -32,6 +33,8 @@ export function usePostsQuery(filters: PostsQueryFilters) {
       return response.data;
     },
     placeholderData: (previousData) => previousData,
+    refetchInterval:
+      filters.status === PostStatus.PENDING_REVIEW ? 15_000 : false,
   });
 }
 

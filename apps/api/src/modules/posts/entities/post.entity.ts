@@ -22,6 +22,7 @@ export enum PostSourceName {
   DEVTO = 'devto',
   NASA_APOD = 'nasa_apod',
   REDDIT = 'reddit',
+  MANUAL = 'manual',
 }
 
 export enum FacebookPostStatus {

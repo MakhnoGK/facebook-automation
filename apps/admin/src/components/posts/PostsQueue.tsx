@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { InboxIcon } from 'lucide-react';
 import { usePostsQuery } from '@/hooks/usePosts';
 import { PostStatus } from '@/types/post.types';
@@ -33,6 +33,7 @@ interface PostsQueueProps {
   title: string;
   description: string;
   status?: PostStatus;
+  headerActions?: ReactNode;
 }
 
 function LoadingCards() {
@@ -96,7 +97,12 @@ function getEmptySubtitle(tab: QueueTab, source: SourceFilter, status?: PostStat
   return 'New items will appear here once the collectors and scorers finish.';
 }
 
-export function PostsQueue({ title, description, status }: PostsQueueProps) {
+export function PostsQueue({
+  title,
+  description,
+  status,
+  headerActions,
+}: PostsQueueProps) {
   const [tab, setTab] = useState<QueueTab>('all');
   const [source, setSource] = useState<SourceFilter>('all');
   const [sort, setSort] = useState<SortOption>('newest');
@@ -127,9 +133,12 @@ export function PostsQueue({ title, description, status }: PostsQueueProps) {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1">
-        <p className="text-sm font-medium text-foreground">{title}</p>
-        <p className="text-sm text-muted-foreground">{description}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </div>
+        {headerActions ? <div className="shrink-0">{headerActions}</div> : null}
       </div>
 
       <Card className="border bg-background">
@@ -155,8 +164,10 @@ export function PostsQueue({ title, description, status }: PostsQueueProps) {
               <SelectContent>
                 <SelectItem value="all">All sources</SelectItem>
                 <SelectItem value="arxiv">arXiv</SelectItem>
-                <SelectItem value="hackernews">Hacker News</SelectItem>
+                <SelectItem value="devto">Dev.to</SelectItem>
+                <SelectItem value="nasa_apod">NASA APOD</SelectItem>
                 <SelectItem value="reddit">Reddit</SelectItem>
+                <SelectItem value="manual">Manual</SelectItem>
               </SelectContent>
             </Select>
 
