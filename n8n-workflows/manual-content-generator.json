@@ -628,7 +628,7 @@
       "main": [
         [
           {
-            "node": "Record Research Usage",
+            "node": "Route Research Result",
             "type": "main",
             "index": 0
           }
@@ -647,6 +647,11 @@
         [
           {
             "node": "Save Sources",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Research Usage",
             "type": "main",
             "index": 0
           }
@@ -693,7 +698,7 @@
       "main": [
         [
           {
-            "node": "Record Generate Usage",
+            "node": "Route Generated Result",
             "type": "main",
             "index": 0
           }
@@ -712,6 +717,11 @@
         [
           {
             "node": "Save Generated Version",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Generate Usage",
             "type": "main",
             "index": 0
           }
@@ -758,7 +768,7 @@
       "main": [
         [
           {
-            "node": "Record Score Usage",
+            "node": "Route Score Result",
             "type": "main",
             "index": 0
           }
@@ -777,6 +787,11 @@
         [
           {
             "node": "Update Score",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Record Score Usage",
             "type": "main",
             "index": 0
           }
@@ -842,39 +857,6 @@
         [
           {
             "node": "Notify Failure",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Research Usage": {
-      "main": [
-        [
-          {
-            "node": "Route Research Result",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Generate Usage": {
-      "main": [
-        [
-          {
-            "node": "Route Generated Result",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Record Score Usage": {
-      "main": [
-        [
-          {
-            "node": "Route Score Result",
             "type": "main",
             "index": 0
           }
