@@ -40,5 +40,8 @@ ENV PATH=$PNPM_HOME:$PATH
 WORKDIR /workspace
 COPY --from=builder /pnpm /pnpm
 COPY --from=builder /workspace ./
+
+RUN corepack enable && pnpm install --frozen-lockfile
+
 EXPOSE 3001
 CMD ["node", "apps/api/dist/main.js"]
