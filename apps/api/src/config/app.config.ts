@@ -7,6 +7,7 @@ export interface AppConfig {
   jwtSecret: string;
   jwtExpiresIn: string;
   internalApiKey: string;
+  n8nWebhookUrl: string;
 }
 
 export interface FacebookConfig {
@@ -30,6 +31,7 @@ export const appConfig = registerAs('app', (): AppConfig => {
     jwtSecret: process.env['JWT_SECRET'] ?? '',
     jwtExpiresIn: process.env['JWT_EXPIRES_IN'] ?? '7d',
     internalApiKey: process.env['INTERNAL_API_KEY'] ?? '',
+    n8nWebhookUrl: process.env['N8N_WEBHOOK_URL'] ?? '',
   };
 });
 

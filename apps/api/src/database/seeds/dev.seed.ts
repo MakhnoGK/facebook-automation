@@ -107,9 +107,12 @@ const seed = async (): Promise<void> => {
     const postRepository = dataSource.getRepository(PostEntity);
 
     for (const samplePost of samplePosts) {
-      const existingPost = await postRepository.findOneBy({
-        sourceUrl: samplePost.sourceUrl,
-      });
+      const existingPost = await postRepository
+        .createQueryBuilder('post')
+        .where('post.source_url = :sourceUrl', {
+          sourceUrl: samplePost.sourceUrl,
+        })
+        .getOne();
 
       const post = existingPost
         ? postRepository.merge(existingPost, samplePost)

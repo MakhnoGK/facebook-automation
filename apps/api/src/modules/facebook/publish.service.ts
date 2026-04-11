@@ -1,11 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { PostsService } from '../posts/posts.service';
-import {
-  FacebookPostStatus,
-} from '../posts/entities/post.entity';
-import { InvalidPostStatusException } from '../posts/exceptions/invalid-post-status.exception';
 import {
   FACEBOOK_CLIENT,
   type IFacebookClient,
@@ -14,12 +9,16 @@ import {
   PostStatus,
   type INotificationChannel,
 } from '@facebook-automation/shared';
+import { PostImagesService } from '../posts/post-images.service';
+import { PostVersionsService } from '../posts/post-versions.service';
 import {
-  FacebookApiException,
-} from './exceptions/facebook-api.exception';
-import {
-  FacebookRejectedException,
-} from './exceptions/facebook-rejected.exception';
+  FacebookPostStatus,
+  type PostEntity,
+} from '../posts/entities/post.entity';
+import { InvalidPostStatusException } from '../posts/exceptions/invalid-post-status.exception';
+import { PostsService } from '../posts/posts.service';
+import { FacebookApiException } from './exceptions/facebook-api.exception';
+import { FacebookRejectedException } from './exceptions/facebook-rejected.exception';
 
 export interface PublishApprovedPostResult {
   status: 'published' | 'fb_rejected' | 'fb_failed';
@@ -36,6 +35,8 @@ export class PublishService {
     @Inject(NOTIFICATION_CHANNEL_TOKEN)
     private readonly notificationChannel: INotificationChannel,
     private readonly postsService: PostsService,
+    private readonly postVersionsService: PostVersionsService,
+    private readonly postImagesService: PostImagesService,
   ) {}
 
   async publishApprovedPost(
@@ -49,11 +50,13 @@ export class PublishService {
       );
     }
 
+    const publishText = await this.resolvePublishText(post);
+    const publishImageUrl = await this.resolvePublishImageUrl(post);
     let imageBuffer: Buffer | undefined;
     let imageMimeType: string | undefined;
 
-    if (post.imageUrl) {
-      const image = await this.readImageFromDisk(post.imageUrl);
+    if (publishImageUrl) {
+      const image = await this.readImageFromDisk(publishImageUrl);
       imageBuffer = image.buffer;
       imageMimeType = image.mimeType;
     }
@@ -61,7 +64,7 @@ export class PublishService {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
         const publishResult = await this.facebookClient.publishPost(
-          post.generatedText ?? post.rawContent,
+          publishText,
           imageBuffer,
           imageMimeType,
         );
@@ -141,6 +144,35 @@ export class PublishService {
     await this.postsService.updatePostAfterPublish(post);
 
     return { status: 'fb_failed' };
+  }
+
+  private async resolvePublishText(post: PostEntity): Promise<string> {
+    const activeVersion = await this.postVersionsService.findActive(post.id);
+    const legacyText = post.generatedText ?? post.rawContent;
+
+    if (!activeVersion) {
+      return legacyText;
+    }
+
+    if (post.generatedText && post.generatedText !== activeVersion.textContent) {
+      return post.generatedText;
+    }
+
+    return activeVersion.textContent;
+  }
+
+  private async resolvePublishImageUrl(post: PostEntity): Promise<string | null> {
+    const activeImage = await this.postImagesService.findActive(post.id);
+
+    if (!activeImage) {
+      return post.imageUrl;
+    }
+
+    if (post.imageUrl && post.imageUrl !== activeImage.url) {
+      return post.imageUrl;
+    }
+
+    return activeImage.url;
   }
 
   private async readImageFromDisk(

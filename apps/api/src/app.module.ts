@@ -54,6 +54,7 @@ const repoRoot = resolve(process.cwd(), '../..');
         DATABASE_PASSWORD: Joi.string().allow('').default('password'),
         DATABASE_NAME: Joi.string().min(1).default('facebook_automation'),
         INTERNAL_API_KEY: Joi.string().min(32).required(),
+        N8N_WEBHOOK_URL: Joi.string().uri().allow('').default(''),
         FACEBOOK_MOCK_MODE: Joi.boolean().default(true),
         FACEBOOK_PAGE_ID: Joi.string().when('FACEBOOK_MOCK_MODE', {
           is: 'false',

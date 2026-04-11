@@ -1,28 +1,42 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
+import type { AppConfig } from '../../config/app.config';
 import type { JsonObject } from '../../database/types/json.types';
 import { FindPostsResponseDto } from './dto/find-posts-response.dto';
-import { PostsRepository } from './posts.repository';
-import { PostStatsDto } from './dto/post-stats.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
+import { PostStatsDto } from './dto/post-stats.dto';
+import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
 import { RejectPostDto } from './dto/reject-post.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
+import { ActivePostVersionNotFoundException } from './exceptions/active-post-version-not-found.exception';
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
 import { InvalidPostStatusException } from './exceptions/invalid-post-status.exception';
 import { PostNotFoundException } from './exceptions/post-not-found.exception';
+import { PostVersionsService } from './post-versions.service';
+import { PostsRepository } from './posts.repository';
 import type { PostEntity } from './entities/post.entity';
 
 @Injectable()
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
 
-  constructor(private readonly postsRepository: PostsRepository) {}
+  constructor(
+    private readonly postsRepository: PostsRepository,
+    private readonly postVersionsService: PostVersionsService,
+    private readonly configService: ConfigService<{ app: AppConfig }, true>,
+  ) {}
 
   async ingestRawPost(
     dto: CreateRawPostDto,
@@ -169,7 +183,7 @@ export class PostsService {
     id: number,
     imageBuffer: Buffer,
     mimeType: string,
-  ): Promise<{ imageUrl: string }> {
+  ): Promise<{ imageUrl: string; storagePath: string }> {
     const post = await this.postsRepository.findById(id);
 
     if (!post) {
@@ -192,7 +206,48 @@ export class PostsService {
 
     this.logger.log(`Stored generated image for post ${post.id} at ${imageUrl}`);
 
-    return { imageUrl };
+    return { imageUrl, storagePath: filePath };
+  }
+
+  async triggerRegeneration(
+    id: number,
+    dto: RegeneratePostContentDto,
+  ): Promise<void> {
+    const post = await this.findById(id);
+    const activeVersion = await this.postVersionsService.findActive(id);
+
+    if (!activeVersion) {
+      throw new ActivePostVersionNotFoundException(id);
+    }
+
+    const appConfig = this.configService.get('app', { infer: true });
+
+    if (appConfig.n8nWebhookUrl === '') {
+      throw new InternalServerErrorException(
+        'N8N_WEBHOOK_URL is not configured',
+      );
+    }
+
+    const response = await fetch(appConfig.n8nWebhookUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        postId: post.id,
+        textContent: activeVersion.textContent,
+        imagePrompt: activeVersion.imagePrompt,
+        improvementHint: dto.improvementHint ?? null,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new BadGatewayException(
+        `Failed to trigger regeneration webhook. HTTP ${response.status}`,
+      );
+    }
+
+    this.logger.log(`Triggered regeneration webhook for post ${post.id}`);
   }
 
   private resolveImageExtension(mimeType: string): string {

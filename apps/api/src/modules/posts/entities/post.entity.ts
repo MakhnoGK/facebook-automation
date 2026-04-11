@@ -12,7 +12,9 @@ import { ApiUsageEntity } from '../../../modules/api-usage/entities/api-usage.en
 import { PostAnalyticsEntity } from '../../../modules/analytics/entities/post-analytics.entity';
 import { CommentEntity } from '../../../modules/comments/entities/comment.entity';
 import { decimalTransformer } from '../../../database/transformers/decimal.transformer';
-import type { JsonObject } from '../../../database/types/json.types';
+import type { JsonObject, JsonValue } from '../../../database/types/json.types';
+import { PostContentVersionEntity } from './post-content-version.entity';
+import { PostImageEntity } from './post-image.entity';
 
 export enum PostSourceName {
   ARXIV = 'arxiv',
@@ -64,6 +66,12 @@ export class PostEntity {
 
   @Column({ name: 'system_note', type: 'text', nullable: true })
   systemNote: string | null = null;
+
+  @Column({ name: 'created_by', type: 'varchar', length: 32, default: 'automated' })
+  createdBy = 'automated';
+
+  @Column({ name: 'sources', type: 'jsonb', default: () => "'[]'" })
+  sources: JsonValue[] = [];
 
   @Column({
     name: 'status',
@@ -135,4 +143,10 @@ export class PostEntity {
 
   @OneToMany(() => PostAnalyticsEntity, (postAnalytics) => postAnalytics.post)
   analytics!: PostAnalyticsEntity[];
+
+  @OneToMany(() => PostContentVersionEntity, (contentVersion) => contentVersion.post)
+  contentVersions!: PostContentVersionEntity[];
+
+  @OneToMany(() => PostImageEntity, (image) => image.post)
+  images!: PostImageEntity[];
 }

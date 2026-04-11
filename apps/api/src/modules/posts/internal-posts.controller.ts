@@ -1,0 +1,99 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiHeader,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
+import { CreatePostContentVersionDto } from './dto/create-post-content-version.dto';
+import { CreatePostImageDto } from './dto/create-post-image.dto';
+import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
+import { UpdateActivePostVersionScoreDto } from './dto/update-active-post-version-score.dto';
+import { PostContentVersionEntity } from './entities/post-content-version.entity';
+import { PostImageEntity } from './entities/post-image.entity';
+import { PostImagesService } from './post-images.service';
+import { PostVersionsService } from './post-versions.service';
+import { PostsService } from './posts.service';
+
+@ApiTags('internal-posts')
+@ApiHeader({
+  name: 'x-internal-key',
+  required: true,
+  description: 'Internal API key',
+})
+@Controller('internal/posts')
+@UseGuards(InternalApiKeyGuard)
+export class InternalPostsController {
+  constructor(
+    private readonly postsService: PostsService,
+    private readonly postVersionsService: PostVersionsService,
+    private readonly postImagesService: PostImagesService,
+  ) {}
+
+  @Post(':id/versions')
+  @ApiOperation({ summary: 'Create a post content version and activate it' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Post content version created successfully',
+    type: PostContentVersionEntity,
+  })
+  async createVersion(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreatePostContentVersionDto,
+  ): Promise<PostContentVersionEntity> {
+    return this.postVersionsService.create(id, dto);
+  }
+
+  @Post(':id/images')
+  @ApiOperation({ summary: 'Create a post image and activate it' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Post image created successfully',
+    type: PostImageEntity,
+  })
+  async createImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreatePostImageDto,
+  ): Promise<PostImageEntity> {
+    return this.postImagesService.create(id, dto);
+  }
+
+  @Patch(':id/versions/active/score')
+  @ApiOperation({ summary: 'Update score fields on the active post version' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Active post version score updated successfully',
+    type: PostContentVersionEntity,
+  })
+  async updateActiveVersionScore(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateActivePostVersionScoreDto,
+  ): Promise<PostContentVersionEntity> {
+    return this.postVersionsService.updateActiveScore(id, dto);
+  }
+
+  @Post(':id/regenerate')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Trigger n8n content regeneration for a post' })
+  @ApiResponse({
+    status: HttpStatus.ACCEPTED,
+    description: 'Regeneration webhook triggered successfully',
+  })
+  async regeneratePost(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RegeneratePostContentDto,
+  ): Promise<void> {
+    await this.postsService.triggerRegeneration(id, dto);
+  }
+}

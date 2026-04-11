@@ -1,20 +1,27 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
   ParseIntPipe,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
   Req,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
   ApiOperation,
   ApiResponse,
   ApiTags,
@@ -30,15 +37,28 @@ import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
+import { PostContentVersionEntity } from './entities/post-content-version.entity';
+import { PostImageEntity } from './entities/post-image.entity';
 import { PostEntity } from './entities/post.entity';
+import { PostImagesService } from './post-images.service';
+import { PostVersionsService } from './post-versions.service';
 import { PostsService } from './posts.service';
+
+interface UploadedImageFile {
+  buffer: Buffer;
+  mimetype: string;
+}
 
 @ApiTags('posts')
 @ApiBearerAuth()
 @Controller('posts')
 @UseGuards(ApiKeyGuard)
 export class PostsController {
-  constructor(private readonly postsService: PostsService) {}
+  constructor(
+    private readonly postsService: PostsService,
+    private readonly postVersionsService: PostVersionsService,
+    private readonly postImagesService: PostImagesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'List posts for the moderation queue' })
@@ -82,6 +102,116 @@ export class PostsController {
   })
   async getStats(): Promise<PostStatsDto> {
     return this.postsService.getStats();
+  }
+
+  @Get(':id/versions')
+  @ApiOperation({ summary: 'List all content versions for a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post content versions returned successfully',
+    type: PostContentVersionEntity,
+    isArray: true,
+  })
+  async findVersions(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<PostContentVersionEntity[]> {
+    return this.postVersionsService.findAll(id);
+  }
+
+  @Patch(':id/versions/:versionId/activate')
+  @ApiOperation({ summary: 'Activate a post content version' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post content version activated successfully',
+    type: PostContentVersionEntity,
+  })
+  async activateVersion(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('versionId', new ParseUUIDPipe()) versionId: string,
+  ): Promise<PostContentVersionEntity> {
+    return this.postVersionsService.activate(id, versionId);
+  }
+
+  @Get(':id/images')
+  @ApiOperation({ summary: 'List all images for a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post images returned successfully',
+    type: PostImageEntity,
+    isArray: true,
+  })
+  async findImages(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<PostImageEntity[]> {
+    return this.postImagesService.findAll(id);
+  }
+
+  @Patch(':id/images/:imageId/activate')
+  @ApiOperation({ summary: 'Activate a post image' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Post image activated successfully',
+    type: PostImageEntity,
+  })
+  async activateImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('imageId', new ParseUUIDPipe()) imageId: string,
+  ): Promise<PostImageEntity> {
+    return this.postImagesService.activate(id, imageId);
+  }
+
+  @Delete(':id/images/:imageId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a non-active post image' })
+  @ApiResponse({
+    status: HttpStatus.NO_CONTENT,
+    description: 'Post image deleted successfully',
+  })
+  async deleteImage(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('imageId', new ParseUUIDPipe()) imageId: string,
+  ): Promise<void> {
+    await this.postImagesService.delete(id, imageId);
+  }
+
+  @Post(':id/images/upload')
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary',
+        },
+      },
+      required: ['file'],
+    },
+  })
+  @ApiOperation({ summary: 'Upload and activate an image asset for a post' })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Image uploaded and activated successfully',
+    type: PostImageEntity,
+  })
+  async uploadManagedImage(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: UploadedImageFile | undefined,
+  ): Promise<PostImageEntity> {
+    const imageBuffer = file?.buffer ?? Buffer.alloc(0);
+    const mimeType = file?.mimetype ?? '';
+    const uploadResult = await this.postsService.uploadImage(
+      id,
+      imageBuffer,
+      mimeType,
+    );
+
+    return this.postImagesService.createUploadedImage(
+      id,
+      uploadResult.imageUrl,
+      uploadResult.storagePath,
+    );
   }
 
   @Get(':id')
@@ -230,7 +360,12 @@ export class PostsController {
     const imageBuffer = Buffer.isBuffer(requestBody)
       ? requestBody
       : Buffer.alloc(0);
+    const uploadResult = await this.postsService.uploadImage(
+      id,
+      imageBuffer,
+      mimeType,
+    );
 
-    return this.postsService.uploadImage(id, imageBuffer, mimeType);
+    return { imageUrl: uploadResult.imageUrl };
   }
 }

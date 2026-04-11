@@ -31,11 +31,17 @@ export class PostsRepository {
   ) {}
 
   async findBySourceUrl(url: string): Promise<PostEntity | null> {
-    return this.postRepository.findOne({ where: { sourceUrl: url } });
+    return this.postRepository
+      .createQueryBuilder('post')
+      .where('post.source_url = :url', { url })
+      .getOne();
   }
 
   async findById(id: number): Promise<PostEntity | null> {
-    return this.postRepository.findOne({ where: { id } });
+    return this.postRepository
+      .createQueryBuilder('post')
+      .where('post.id = :id', { id })
+      .getOne();
   }
 
   async create(dto: CreateRawPostDto): Promise<PostEntity> {
