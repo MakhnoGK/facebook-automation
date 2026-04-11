@@ -19,4 +19,4 @@ cd "${PROJECT_ROOT}"
 
 git pull origin main
 sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' up --build -d"
-sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' exec -T api node -e \"require('./apps/api/dist/database/data-source').AppDataSource.initialize().then(ds => ds.runMigrations()).then(() => { console.log('Migrations complete'); process.exit(0); }).catch(e => { console.error(e); process.exit(1); })\""
+sh -c "${DOCKER_COMPOSE} --env-file '${ENV_FILE}' -f '${COMPOSE_FILE}' exec -T api node -e \"require('./apps/api/dist/database/data-source').default.initialize().then(ds => ds.runMigrations()).then(() => { console.log('Migrations complete'); process.exit(0); }).catch(e => { console.error(e); process.exit(1); })\""
