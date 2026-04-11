@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Get,
   HttpCode,
   HttpStatus,
   Param,
@@ -41,6 +42,18 @@ export class InternalPostsController {
     private readonly postVersionsService: PostVersionsService,
     private readonly postImagesService: PostImagesService,
   ) {}
+
+  @Get(':id/active-version')
+  @ApiOperation({ summary: 'Get the active content version for a post' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    type: PostContentVersionEntity,
+  })
+  async getActiveVersion(
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<PostContentVersionEntity> {
+    return this.postVersionsService.findActiveOrThrow(id);
+  }
 
   @Post(':id/versions')
   @ApiOperation({ summary: 'Create a post content version and activate it' })

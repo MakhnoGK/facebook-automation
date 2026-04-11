@@ -563,6 +563,38 @@
         "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'manual-score', inputTokens: Number($('Score Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Score Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Score Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Score Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
         "options": {}
       }
+    },
+    {
+      "id": "trigger-image-gen-001",
+      "name": "Trigger Image Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3560,
+        460
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WEBHOOK_URL.replace(/\\/$/, '') + '/webhook/generate-image' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { postId: $('Parse Score Result').item.json.postId, imagePrompt: $('Parse Generated Content').item.json.imagePrompt } }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -820,7 +852,7 @@
       "main": [
         [
           {
-            "node": "Notify Success",
+            "node": "Trigger Image Generation",
             "type": "main",
             "index": 0
           }
@@ -857,6 +889,17 @@
         [
           {
             "node": "Notify Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Image Generation": {
+      "main": [
+        [
+          {
+            "node": "Notify Success",
             "type": "main",
             "index": 0
           }

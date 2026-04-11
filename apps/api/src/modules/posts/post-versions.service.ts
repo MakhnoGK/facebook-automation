@@ -98,6 +98,16 @@ export class PostVersionsService {
     return this.ensureLegacyVersion(postId);
   }
 
+  async findActiveOrThrow(postId: number): Promise<PostContentVersionEntity> {
+    const version = await this.findActive(postId);
+
+    if (!version) {
+      throw new ActivePostVersionNotFoundException(postId);
+    }
+
+    return version;
+  }
+
   async updateActiveScore(
     postId: number,
     dto: UpdateActivePostVersionScoreDto,
