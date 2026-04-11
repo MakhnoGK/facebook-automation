@@ -154,10 +154,6 @@ export class PublishService {
       return legacyText;
     }
 
-    if (post.generatedText && post.generatedText !== activeVersion.textContent) {
-      return post.generatedText;
-    }
-
     return activeVersion.textContent;
   }
 
@@ -165,10 +161,6 @@ export class PublishService {
     const activeImage = await this.postImagesService.findActive(post.id);
 
     if (!activeImage) {
-      return post.imageUrl;
-    }
-
-    if (post.imageUrl && post.imageUrl !== activeImage.url) {
       return post.imageUrl;
     }
 

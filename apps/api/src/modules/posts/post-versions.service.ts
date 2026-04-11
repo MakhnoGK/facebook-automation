@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import type { JsonObject } from '../../database/types/json.types';
 import { CreatePostContentVersionDto } from './dto/create-post-content-version.dto';
 import { UpdateActivePostVersionScoreDto } from './dto/update-active-post-version-score.dto';
 import {
@@ -70,12 +71,31 @@ export class PostVersionsService {
 
   async findAll(postId: number): Promise<PostContentVersionEntity[]> {
     await this.ensurePostExists(postId);
+    const versions = await this.postContentVersionsRepository.findAllByPostId(postId);
+
+    if (versions.length > 0) {
+      return versions;
+    }
+
+    const legacyVersion = await this.ensureLegacyVersion(postId);
+
+    if (!legacyVersion) {
+      return [];
+    }
+
     return this.postContentVersionsRepository.findAllByPostId(postId);
   }
 
   async findActive(postId: number): Promise<PostContentVersionEntity | null> {
     await this.ensurePostExists(postId);
-    return this.postContentVersionsRepository.findActiveByPostId(postId);
+    const activeVersion =
+      await this.postContentVersionsRepository.findActiveByPostId(postId);
+
+    if (activeVersion) {
+      return activeVersion;
+    }
+
+    return this.ensureLegacyVersion(postId);
   }
 
   async updateActiveScore(
@@ -146,5 +166,100 @@ export class PostVersionsService {
     if (!post) {
       throw new PostNotFoundException(postId);
     }
+  }
+
+  private async ensureLegacyVersion(
+    postId: number,
+  ): Promise<PostContentVersionEntity | null> {
+    const post = await this.postsRepository.findById(postId);
+
+    if (!post) {
+      throw new PostNotFoundException(postId);
+    }
+
+    const hasLegacyContent =
+      typeof post.generatedText === 'string' && post.generatedText.trim() !== '';
+
+    if (!hasLegacyContent) {
+      return null;
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const versionsRepository = manager.getRepository(PostContentVersionEntity);
+      const existingActive = await versionsRepository.findOne({
+        where: { postId, isActive: true },
+      });
+
+      if (existingActive) {
+        return existingActive;
+      }
+
+      const score = this.buildLegacyScore(post);
+      const version = versionsRepository.create({
+        postId,
+        textContent: post.generatedText?.trim() ?? '',
+        imagePrompt: post.imagePrompt ?? null,
+        score,
+        scorerSuggestions: post.scorerImprovement ?? null,
+        createdBy: this.mapLegacyCreatedBy(post.createdBy),
+        isActive: true,
+        createdAt: post.updatedAt ?? post.createdAt,
+      });
+
+      return versionsRepository.save(version);
+    });
+  }
+
+  private mapLegacyCreatedBy(value: string): PostContentVersionCreatedBy {
+    if (
+      value === PostContentVersionCreatedBy.AUTOMATED ||
+      value === PostContentVersionCreatedBy.MANUAL_REGENERATION ||
+      value === PostContentVersionCreatedBy.SCORER_IMPROVEMENT
+    ) {
+      return value;
+    }
+
+    return PostContentVersionCreatedBy.AUTOMATED;
+  }
+
+  private buildLegacyScore(post: {
+    scorerScore: number | null;
+    scorerRecommendation: string | null;
+    scorerDimensions: JsonObject | null;
+    scorerReasoning: string | null;
+    suggestedForGroups: boolean;
+  }): JsonObject | null {
+    const hasScoreData =
+      post.scorerScore !== null ||
+      post.scorerRecommendation !== null ||
+      post.scorerDimensions !== null ||
+      post.scorerReasoning !== null ||
+      post.suggestedForGroups;
+
+    if (!hasScoreData) {
+      return null;
+    }
+
+    const score: JsonObject = {
+      suggestedForGroups: post.suggestedForGroups,
+    };
+
+    if (post.scorerScore !== null) {
+      score.value = post.scorerScore;
+    }
+
+    if (post.scorerRecommendation !== null) {
+      score.recommendation = post.scorerRecommendation;
+    }
+
+    if (post.scorerDimensions !== null) {
+      score.dimensions = post.scorerDimensions;
+    }
+
+    if (post.scorerReasoning !== null) {
+      score.reasoning = post.scorerReasoning;
+    }
+
+    return score;
   }
 }

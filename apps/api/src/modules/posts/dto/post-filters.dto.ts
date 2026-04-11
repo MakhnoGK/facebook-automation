@@ -56,6 +56,11 @@ export class PostFiltersDto {
   suggestedForGroups?: boolean;
 
   @IsOptional()
+  @Transform(transformBooleanQuery)
+  @IsBoolean()
+  includeCounts?: boolean;
+
+  @IsOptional()
   @IsInt()
   @Min(1)
   @Type(() => Number)

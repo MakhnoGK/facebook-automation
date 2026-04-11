@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   Column,
   CreateDateColumn,
@@ -149,4 +150,10 @@ export class PostEntity {
 
   @OneToMany(() => PostImageEntity, (image) => image.post)
   images!: PostImageEntity[];
+
+  @ApiPropertyOptional()
+  contentVersionsCount?: number;
+
+  @ApiPropertyOptional()
+  imagesCount?: number;
 }

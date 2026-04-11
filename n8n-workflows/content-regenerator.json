@@ -179,7 +179,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.N8N_WEBHOOK_URL + '/webhook/generate-image' }}",
+        "url": "={{ $env.WEBHOOK_URL.replace(/\\/$/, '') + '/webhook/generate-image' }}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { postId: $('Parse Improvement Response').item.json.postId, imagePrompt: $('Parse Improvement Response').item.json.imagePrompt } }}",

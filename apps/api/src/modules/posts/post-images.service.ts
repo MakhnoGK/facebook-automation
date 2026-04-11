@@ -59,12 +59,30 @@ export class PostImagesService {
 
   async findAll(postId: number): Promise<PostImageEntity[]> {
     await this.ensurePostExists(postId);
+    const images = await this.postImagesRepository.findAllByPostId(postId);
+
+    if (images.length > 0) {
+      return images;
+    }
+
+    const legacyImage = await this.ensureLegacyImage(postId);
+
+    if (!legacyImage) {
+      return [];
+    }
+
     return this.postImagesRepository.findAllByPostId(postId);
   }
 
   async findActive(postId: number): Promise<PostImageEntity | null> {
     await this.ensurePostExists(postId);
-    return this.postImagesRepository.findActiveByPostId(postId);
+    const activeImage = await this.postImagesRepository.findActiveByPostId(postId);
+
+    if (activeImage) {
+      return activeImage;
+    }
+
+    return this.ensureLegacyImage(postId);
   }
 
   async delete(postId: number, imageId: string): Promise<void> {
@@ -133,5 +151,43 @@ export class PostImagesService {
     if (!post) {
       throw new PostNotFoundException(postId);
     }
+  }
+
+  private async ensureLegacyImage(postId: number): Promise<PostImageEntity | null> {
+    const post = await this.postsRepository.findById(postId);
+
+    if (!post) {
+      throw new PostNotFoundException(postId);
+    }
+
+    const hasLegacyImage =
+      typeof post.imageUrl === 'string' && post.imageUrl.trim() !== '';
+
+    if (!hasLegacyImage) {
+      return null;
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      const imagesRepository = manager.getRepository(PostImageEntity);
+      const existingActive = await imagesRepository.findOne({
+        where: { postId, isActive: true },
+      });
+
+      if (existingActive) {
+        return existingActive;
+      }
+
+      const image = imagesRepository.create({
+        postId,
+        url: post.imageUrl?.trim() ?? '',
+        storagePath: null,
+        promptUsed: post.imagePrompt ?? null,
+        source: PostImageSource.GENERATED,
+        isActive: true,
+        createdAt: post.updatedAt ?? post.createdAt,
+      });
+
+      return imagesRepository.save(image);
+    });
   }
 }

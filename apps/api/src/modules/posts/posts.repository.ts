@@ -82,6 +82,12 @@ export class PostsRepository {
       .skip((page - 1) * limit)
       .take(limit);
 
+    if (filters.includeCounts) {
+      query
+        .loadRelationCountAndMap('post.contentVersionsCount', 'post.contentVersions')
+        .loadRelationCountAndMap('post.imagesCount', 'post.images');
+    }
+
     if (filters.status) {
       query.andWhere('post.status = :status', { status: filters.status });
     }

@@ -24,9 +24,10 @@ import { ActivePostVersionNotFoundException } from './exceptions/active-post-ver
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
 import { InvalidPostStatusException } from './exceptions/invalid-post-status.exception';
 import { PostNotFoundException } from './exceptions/post-not-found.exception';
+import { PostImagesService } from './post-images.service';
 import { PostVersionsService } from './post-versions.service';
 import { PostsRepository } from './posts.repository';
-import type { PostEntity } from './entities/post.entity';
+import { PostEntity } from './entities/post.entity';
 
 @Injectable()
 export class PostsService {
@@ -35,6 +36,7 @@ export class PostsService {
   constructor(
     private readonly postsRepository: PostsRepository,
     private readonly postVersionsService: PostVersionsService,
+    private readonly postImagesService: PostImagesService,
     private readonly configService: ConfigService<{ app: AppConfig }, true>,
   ) {}
 
@@ -53,9 +55,12 @@ export class PostsService {
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 20;
     const { data, total } = await this.postsRepository.findAll(filters);
+    const hydratedData = await Promise.all(
+      data.map((post) => this.hydratePostForRead(post)),
+    );
 
     return {
-      data,
+      data: hydratedData,
       meta: {
         total,
         page,
@@ -85,7 +90,7 @@ export class PostsService {
       throw new PostNotFoundException(id);
     }
 
-    return post;
+    return this.hydratePostForRead(post);
   }
 
   async updateImage(id: number, dto: UpdatePostImageDto): Promise<PostEntity> {
@@ -228,26 +233,64 @@ export class PostsService {
       );
     }
 
-    const response = await fetch(appConfig.n8nWebhookUrl, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        postId: post.id,
-        textContent: activeVersion.textContent,
-        imagePrompt: activeVersion.imagePrompt,
-        improvementHint: dto.improvementHint ?? null,
-      }),
-    });
+    const regenerationWebhookUrl = this.resolveRegenerationWebhookUrl(
+      appConfig.n8nWebhookUrl,
+    );
+
+    let response: Response;
+
+    try {
+      response = await fetch(regenerationWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          postId: post.id,
+          textContent: activeVersion.textContent,
+          imagePrompt: activeVersion.imagePrompt,
+          improvementHint: dto.improvementHint ?? null,
+        }),
+      });
+    } catch (error) {
+      throw new BadGatewayException(
+        `Failed to reach regeneration webhook at ${regenerationWebhookUrl}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
 
     if (!response.ok) {
       throw new BadGatewayException(
-        `Failed to trigger regeneration webhook. HTTP ${response.status}`,
+        `Failed to trigger regeneration webhook at ${regenerationWebhookUrl}. HTTP ${response.status}`,
       );
     }
 
     this.logger.log(`Triggered regeneration webhook for post ${post.id}`);
+  }
+
+  private resolveRegenerationWebhookUrl(rawUrl: string): string {
+    const url = new URL(rawUrl);
+    const normalizedPath = url.pathname.replace(/\/$/, '');
+
+    if (
+      normalizedPath === '/webhook/regenerate-content' ||
+      normalizedPath === '/webhook-test/regenerate-content'
+    ) {
+      return url.toString();
+    }
+
+    if (normalizedPath === '') {
+      url.pathname = '/webhook/regenerate-content';
+      return url.toString();
+    }
+
+    if (normalizedPath.includes('/webhook/')) {
+      return url.toString();
+    }
+
+    url.pathname = `${normalizedPath}/webhook/regenerate-content`;
+    return url.toString();
   }
 
   private resolveImageExtension(mimeType: string): string {
@@ -262,5 +305,94 @@ export class PostsService {
     throw new InvalidPostImageException(
       `Unsupported image content type: ${mimeType || 'unknown'}`,
     );
+  }
+
+  private async hydratePostForRead(post: PostEntity): Promise<PostEntity> {
+    const [activeVersion, activeImage] = await Promise.all([
+      this.postVersionsService.findActive(post.id),
+      this.postImagesService.findActive(post.id),
+    ]);
+
+    const hydratedPost = Object.assign(new PostEntity(), post);
+
+    if (activeVersion) {
+      hydratedPost.generatedText = activeVersion.textContent;
+      hydratedPost.imagePrompt = activeVersion.imagePrompt;
+      hydratedPost.scorerImprovement = activeVersion.scorerSuggestions;
+
+      const parsedScore = this.parseActiveVersionScore(activeVersion.score);
+
+      if (parsedScore.value !== undefined) {
+        hydratedPost.scorerScore = parsedScore.value;
+      }
+
+      if (parsedScore.recommendation !== undefined) {
+        hydratedPost.scorerRecommendation = parsedScore.recommendation;
+      }
+
+      if (parsedScore.dimensions !== undefined) {
+        hydratedPost.scorerDimensions = parsedScore.dimensions;
+      }
+
+      if (parsedScore.reasoning !== undefined) {
+        hydratedPost.scorerReasoning = parsedScore.reasoning;
+      }
+
+      if (parsedScore.suggestedForGroups !== undefined) {
+        hydratedPost.suggestedForGroups = parsedScore.suggestedForGroups;
+      }
+    }
+
+    if (activeImage) {
+      hydratedPost.imageUrl = activeImage.url;
+    }
+
+    return hydratedPost;
+  }
+
+  private parseActiveVersionScore(score: JsonObject | null): {
+    value?: number;
+    recommendation?: string;
+    dimensions?: JsonObject;
+    reasoning?: string;
+    suggestedForGroups?: boolean;
+  } {
+    if (!score) {
+      return {};
+    }
+
+    const parsed: {
+      value?: number;
+      recommendation?: string;
+      dimensions?: JsonObject;
+      reasoning?: string;
+      suggestedForGroups?: boolean;
+    } = {};
+
+    if (typeof score.value === 'number') {
+      parsed.value = score.value;
+    }
+
+    if (typeof score.recommendation === 'string') {
+      parsed.recommendation = score.recommendation;
+    }
+
+    if (
+      typeof score.dimensions === 'object' &&
+      score.dimensions !== null &&
+      !Array.isArray(score.dimensions)
+    ) {
+      parsed.dimensions = score.dimensions as JsonObject;
+    }
+
+    if (typeof score.reasoning === 'string') {
+      parsed.reasoning = score.reasoning;
+    }
+
+    if (typeof score.suggestedForGroups === 'boolean') {
+      parsed.suggestedForGroups = score.suggestedForGroups;
+    }
+
+    return parsed;
   }
 }
