@@ -455,6 +455,114 @@
         "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ Ручний пост #${$('Prepare Failure Payload').item.json.postId} не вдалося підготувати. ${$('Prepare Failure Payload').item.json.error}` } }}",
         "options": {}
       }
+    },
+    {
+      "id": "rec-research-001",
+      "name": "Record Research Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1340,
+        420
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: 'claude-sonnet-4-5', operation: 'manual-research', inputTokens: Number($('Research Topic').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Research Topic').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Research Topic').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Research Topic').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "rec-generate-001",
+      "name": "Record Generate Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        500
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'manual-generate', inputTokens: Number($('Generate Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Generate Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Generate Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Generate Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "rec-score-001",
+      "name": "Record Score Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        580
+      ],
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'manual-score', inputTokens: Number($('Score Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Score Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Score Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Score Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -520,7 +628,7 @@
       "main": [
         [
           {
-            "node": "Route Research Result",
+            "node": "Record Research Usage",
             "type": "main",
             "index": 0
           }
@@ -585,7 +693,7 @@
       "main": [
         [
           {
-            "node": "Route Generated Result",
+            "node": "Record Generate Usage",
             "type": "main",
             "index": 0
           }
@@ -650,7 +758,7 @@
       "main": [
         [
           {
-            "node": "Route Score Result",
+            "node": "Record Score Usage",
             "type": "main",
             "index": 0
           }
@@ -734,6 +842,39 @@
         [
           {
             "node": "Notify Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Research Usage": {
+      "main": [
+        [
+          {
+            "node": "Route Research Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Generate Usage": {
+      "main": [
+        [
+          {
+            "node": "Route Generated Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Score Usage": {
+      "main": [
+        [
+          {
+            "node": "Route Score Result",
             "type": "main",
             "index": 0
           }
