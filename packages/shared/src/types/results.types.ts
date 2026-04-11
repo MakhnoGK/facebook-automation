@@ -35,7 +35,7 @@ export interface PostInsightsResult {
 export interface RawArticle {
   sourceUrl: string;
   sourceTitle: string;
-  sourceName: 'arxiv' | 'hackernews' | 'reddit';
+  sourceName: 'arxiv' | 'devto' | 'nasa_apod' | 'reddit';
   rawContent: string;
   publishedAt: Date;
 }

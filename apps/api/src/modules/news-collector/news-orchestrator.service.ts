@@ -2,7 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { INewsCollector, RawArticle } from '@facebook-automation/shared';
 import {
   ARXIV_NEWS_COLLECTOR_TOKEN,
-  HACKER_NEWS_COLLECTOR_TOKEN,
+  DEVTO_NEWS_COLLECTOR_TOKEN,
+  NASA_APOD_COLLECTOR_TOKEN,
   REDDIT_NEWS_COLLECTOR_TOKEN,
 } from '@facebook-automation/shared';
 
@@ -11,8 +12,10 @@ export class NewsOrchestratorService {
   constructor(
     @Inject(ARXIV_NEWS_COLLECTOR_TOKEN)
     private readonly arxivCollector: INewsCollector,
-    @Inject(HACKER_NEWS_COLLECTOR_TOKEN)
-    private readonly hackerNewsCollector: INewsCollector,
+    @Inject(DEVTO_NEWS_COLLECTOR_TOKEN)
+    private readonly devtoCollector: INewsCollector,
+    @Inject(NASA_APOD_COLLECTOR_TOKEN)
+    private readonly nasaApodCollector: INewsCollector,
     @Inject(REDDIT_NEWS_COLLECTOR_TOKEN)
     private readonly redditCollector: INewsCollector,
   ) {}
@@ -20,7 +23,8 @@ export class NewsOrchestratorService {
   async collect(): Promise<RawArticle[]> {
     const results = await Promise.all([
       this.arxivCollector.collect(),
-      this.hackerNewsCollector.collect(),
+      this.devtoCollector.collect(),
+      this.nasaApodCollector.collect(),
       this.redditCollector.collect(),
     ]);
 

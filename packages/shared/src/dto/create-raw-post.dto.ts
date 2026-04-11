@@ -9,8 +9,8 @@ export class CreateRawPostDto {
   @MaxLength(500)
   sourceTitle!: string;
 
-  @IsIn(['arxiv', 'hackernews', 'reddit'])
-  sourceName!: 'arxiv' | 'hackernews' | 'reddit';
+  @IsIn(['arxiv', 'devto', 'nasa_apod', 'reddit'])
+  sourceName!: 'arxiv' | 'devto' | 'nasa_apod' | 'reddit';
 
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.slice(0, 50000) : value,

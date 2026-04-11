@@ -1,11 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import type {
-  AppConfig,
-  FacebookConfig,
-} from '../../config/app.config';
+import { readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { PostsService } from '../posts/posts.service';
-import type { PostEntity } from '../posts/entities/post.entity';
 import {
   FacebookPostStatus,
 } from '../posts/entities/post.entity';
@@ -40,10 +36,6 @@ export class PublishService {
     @Inject(NOTIFICATION_CHANNEL_TOKEN)
     private readonly notificationChannel: INotificationChannel,
     private readonly postsService: PostsService,
-    private readonly configService: ConfigService<
-      { app: AppConfig; facebook: FacebookConfig },
-      true
-    >,
   ) {}
 
   async publishApprovedPost(
@@ -57,13 +49,21 @@ export class PublishService {
       );
     }
 
-    const imageUrl = this.resolveImageUrl(post.imageUrl);
+    let imageBuffer: Buffer | undefined;
+    let imageMimeType: string | undefined;
+
+    if (post.imageUrl) {
+      const image = await this.readImageFromDisk(post.imageUrl);
+      imageBuffer = image.buffer;
+      imageMimeType = image.mimeType;
+    }
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
         const publishResult = await this.facebookClient.publishPost(
           post.generatedText ?? post.rawContent,
-          imageUrl,
+          imageBuffer,
+          imageMimeType,
         );
 
         post.status = PostStatus.PUBLISHED;
@@ -143,27 +143,46 @@ export class PublishService {
     return { status: 'fb_failed' };
   }
 
-  private resolveImageUrl(imageUrl: string | null): string | undefined {
-    if (!imageUrl) {
-      return undefined;
+  private async readImageFromDisk(
+    imageUrl: string,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    const absolutePath = imageUrl.replace(
+      /^\/uploads\/images\//,
+      '/app/uploads/images/',
+    );
+    const ext = extname(absolutePath).toLowerCase();
+
+    let mimeType: string;
+    switch (ext) {
+      case '.jpg':
+      case '.jpeg':
+        mimeType = 'image/jpeg';
+        break;
+      case '.png':
+        mimeType = 'image/png';
+        break;
+      case '.webp':
+        mimeType = 'image/webp';
+        break;
+      default:
+        throw new Error(`Unsupported image extension: ${ext}`);
     }
 
-    if (imageUrl.startsWith('http')) {
-      return imageUrl;
+    try {
+      const buffer = await readFile(absolutePath);
+      return { buffer, mimeType };
+    } catch (error: unknown) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
+        throw new Error(`Image file not found: ${absolutePath}`);
+      }
+
+      throw error;
     }
-
-    if (!imageUrl.startsWith('/')) {
-      return imageUrl;
-    }
-
-    const app = this.configService.get('app', { infer: true });
-    const facebook = this.configService.get('facebook', { infer: true });
-
-    if (facebook.mockMode) {
-      return imageUrl;
-    }
-
-    return new URL(imageUrl, app.appUrl).toString();
   }
 
   private async sendNotificationSafely(

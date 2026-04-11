@@ -1,7 +1,12 @@
+import type { Buffer } from 'node:buffer';
 import type { PostInsightsResult } from '../types';
 
 export interface IFacebookClient {
-  publishPost(text: string, imageUrl?: string): Promise<{ fbPostId: string }>;
+  publishPost(
+    text: string,
+    imageBuffer?: Buffer,
+    imageMimeType?: string,
+  ): Promise<{ fbPostId: string }>;
   hideComment(fbCommentId: string): Promise<void>;
   replyToComment(
     fbCommentId: string,
