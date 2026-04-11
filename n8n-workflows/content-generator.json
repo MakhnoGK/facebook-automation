@@ -40,6 +40,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -50,7 +54,8 @@
             }
           }
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "63ed4f27-d885-4534-9730-b6bf34d866f4",
@@ -98,11 +103,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "33fb94fb-5ee5-4ce6-a355-1d1f5fd5465b",
@@ -210,6 +220,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -217,7 +231,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'draft' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "42d2d4d7-170b-4ff4-b88a-56c29959f1ff",
@@ -255,6 +270,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -275,8 +294,8 @@
         420
       ],
       "parameters": {
-        "method": "PATCH",
-        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Parse Claude Response').item.json.postId }}/generated",
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Claude Response').item.json.postId }}/versions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -287,12 +306,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { generatedText: $('Parse Claude Response').item.json.postText, imagePrompt: $('Parse Claude Response').item.json.imagePrompt } }}",
+        "jsonBody": "={{ { textContent: $('Parse Claude Response').item.json.postText, imagePrompt: $('Parse Claude Response').item.json.imagePrompt, createdBy: 'automated' } }}",
         "options": {}
       },
       "onError": "continueErrorOutput"
@@ -333,6 +356,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -340,7 +367,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "dba29c5a-33b5-4c84-9c4c-19aee3e603cd",
@@ -364,6 +392,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -371,7 +403,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'completed' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "f7deec9c-0992-4594-bf75-3429e2ed2af8",
@@ -395,6 +428,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -402,7 +439,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "804c4289-f451-4884-9f50-e6dab835b4f4",
@@ -441,12 +479,35 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "2f34d85e-22f0-4ea9-b99d-51e85cb0d77f",
+      "name": "Notify HTTP Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ ${$workflow.name} HTTP error\\n\\nExecution: ${$execution.id}\\nPost: ${$json.postId ?? $json.id ?? 'n/a'}\\nStatus: ${$json.statusCode ?? 'n/a'}\\nMessage: ${$json.error?.message ?? $json.message ?? $json.body?.message ?? JSON.stringify($json.body ?? $json.error ?? $json).slice(0, 1500)}` } }}",
         "options": {}
       }
     }
@@ -468,6 +529,13 @@
         [
           {
             "node": "Extract Draft Posts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -511,6 +579,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -537,6 +612,11 @@
         [
           {
             "node": "Parse Claude Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -580,6 +660,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -608,6 +695,11 @@
             "node": "Fail Run",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -624,6 +716,11 @@
         [
           {
             "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -649,6 +746,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -664,6 +768,42 @@
         [
           {
             "node": "Claude API Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }

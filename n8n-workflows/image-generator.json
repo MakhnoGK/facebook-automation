@@ -40,6 +40,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -50,7 +54,8 @@
             }
           }
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "2807edc1-8af5-4422-b2ca-e4fc1278f501",
@@ -98,11 +103,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "695a0ce0-c2f1-448e-a078-586812717f42",
@@ -115,7 +125,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const post = $('Split In Batches').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
+        "jsCode": "const post = $('Prepare Image Generation Input').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
       }
     },
     {
@@ -201,6 +211,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -208,7 +222,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ $json.systemNote ? { status: 'generated', systemNote: $json.systemNote } : { status: 'generated' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "40d57534-b5fd-4c12-8b58-20571f38587d",
@@ -350,6 +365,10 @@
             {
               "name": "Content-Type",
               "value": "={{ $binary.imageFile.mimeType || 'image/png' }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -382,6 +401,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -402,8 +425,8 @@
         540
       ],
       "parameters": {
-        "method": "PATCH",
-        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Handle Generation Result').item.json.postId }}/image",
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Handle Generation Result').item.json.postId }}/images",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -414,12 +437,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { imageUrl: $('Upload Image to NestJS').item.json.imageUrl } }}",
+        "jsonBody": "={{ { url: $('Upload Image to NestJS').item.json.imageUrl, promptUsed: $('Handle Generation Result').item.json.imagePrompt, source: 'generated' } }}",
         "options": {}
       },
       "onError": "continueErrorOutput"
@@ -460,6 +487,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -467,7 +498,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "56c97a4b-76b7-474a-a63e-aa987eb7c398",
@@ -491,6 +523,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -498,7 +534,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'completed' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "d1a766f7-7251-46c5-a934-44835e6e7e97",
@@ -522,6 +559,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -529,7 +570,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "7ea9cb2c-7a9f-4193-89cd-34e269fb628b",
@@ -568,6 +610,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -575,6 +621,69 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
         "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "0d0944fb-bbd9-4f9a-a2a2-809a7364570d",
+      "name": "Notify HTTP Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3760,
+        40
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ ${$workflow.name} HTTP error\\n\\nExecution: ${$execution.id}\\nPost: ${$json.postId ?? $json.id ?? 'n/a'}\\nStatus: ${$json.statusCode ?? 'n/a'}\\nMessage: ${$json.error?.message ?? $json.message ?? $json.body?.message ?? JSON.stringify($json.body ?? $json.error ?? $json).slice(0, 1500)}` } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "e16069a2-25d7-4a72-a27d-f0f4fd623f46",
+      "name": "Image Generation Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        520
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-image",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "f234cfbb-8b50-4c07-a2e9-f7be18c5e4a5",
+      "name": "Prepare Webhook Image Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json?.body ?? $input.item.json;\nconst postIdRaw = source.postId ?? source.id;\nconst postId = Number(postIdRaw);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Invalid postId for image regeneration: ${postIdRaw}`);\n}\nconst imagePrompt = typeof source.imagePrompt === 'string' ? source.imagePrompt.trim() : '';\nif (!imagePrompt) {\n  throw new Error(`Missing imagePrompt for post ${postId}`);\n}\nreturn {\n  json: {\n    ...source,\n    id: postId,\n    postId,\n    imagePrompt,\n    route: 'continue',\n    triggerSource: 'webhook',\n  },\n};"
+      }
+    },
+    {
+      "id": "b813e13b-728f-4df5-9bc4-d7ff3c5a3b6c",
+      "name": "Prepare Image Generation Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconst postIdRaw = source.postId ?? source.id;\nconst postId = Number(postIdRaw);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Invalid postId for image generation: ${postIdRaw}`);\n}\nconst imagePrompt = typeof source.imagePrompt === 'string' ? source.imagePrompt.trim() : '';\nif (!imagePrompt) {\n  throw new Error(`Missing imagePrompt for post ${postId}`);\n}\nreturn {\n  json: {\n    ...source,\n    id: postId,\n    postId,\n    imagePrompt,\n  },\n};"
       }
     }
   ],
@@ -595,6 +704,13 @@
         [
           {
             "node": "Extract Generated Posts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -623,7 +739,7 @@
         ],
         [
           {
-            "node": "Check Daily Budget",
+            "node": "Prepare Image Generation Input",
             "type": "main",
             "index": 0
           }
@@ -635,6 +751,13 @@
         [
           {
             "node": "Evaluate Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -664,6 +787,11 @@
         [
           {
             "node": "Handle Generation Result",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -707,6 +835,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -733,6 +868,11 @@
         [
           {
             "node": "Handle Download Attempt",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -782,6 +922,11 @@
             "node": "Handle Retry Download",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -829,6 +974,11 @@
             "node": "Fail Run",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -847,6 +997,11 @@
             "node": "Fail Run",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -863,6 +1018,11 @@
         [
           {
             "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -888,6 +1048,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -903,6 +1070,75 @@
         [
           {
             "node": "DALL-E 3 Image Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Generation Input": {
+      "main": [
+        [
+          {
+            "node": "Check Daily Budget",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Image Generation Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Webhook Image Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Webhook Image Request": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image Generation Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }

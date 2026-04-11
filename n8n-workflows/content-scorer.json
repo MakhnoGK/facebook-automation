@@ -40,6 +40,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -50,7 +54,8 @@
             }
           }
         }
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "fe1a494f-b12e-46d9-b18b-d188939acfe6",
@@ -98,11 +103,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "0f3e525a-997b-4141-a7a5-d9b9f7f9cd0b",
@@ -219,6 +229,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -241,7 +255,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "PATCH",
-        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $('Parse Scorer Response').item.json.postId }}/score",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Scorer Response').item.json.postId }}/versions/active/score",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -252,12 +266,16 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { scorerScore: $('Parse Scorer Response').item.json.score, scorerRecommendation: $('Parse Scorer Response').item.json.recommendation, scorerDimensions: $('Parse Scorer Response').item.json.dimensions, scorerReasoning: $('Parse Scorer Response').item.json.reasoning, scorerImprovement: $('Parse Scorer Response').item.json.improvement, suggestedForGroups: $('Parse Scorer Response').item.json.suggestedForGroups } }}",
+        "jsonBody": "={{ { score: { value: $('Parse Scorer Response').item.json.score, recommendation: $('Parse Scorer Response').item.json.recommendation, dimensions: $('Parse Scorer Response').item.json.dimensions, reasoning: $('Parse Scorer Response').item.json.reasoning, suggestedForGroups: $('Parse Scorer Response').item.json.suggestedForGroups }, scorerSuggestions: $('Parse Scorer Response').item.json.improvement } }}",
         "options": {}
       }
     },
@@ -297,6 +315,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -304,7 +326,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { runId: String($execution.id), workflowName: $workflow.name, status: 'running' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "89d33261-4cc3-4518-a82d-f91894fb6145",
@@ -328,6 +351,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -335,7 +362,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'completed' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "cb989b5a-e9df-4228-a979-af3258c83375",
@@ -359,6 +387,10 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
@@ -366,7 +398,8 @@
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'failed', cancelReason: $json.error?.message || $json.message || $json.body?.message || 'Unknown error' } }}",
         "options": {}
-      }
+      },
+      "onError": "continueErrorOutput"
     },
     {
       "id": "ce520a0d-b1cc-4a86-822e-7a02d26a2613",
@@ -405,12 +438,35 @@
             {
               "name": "X-API-Key",
               "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ { status: 'budget_paused', context: { stoppedAt: $json.pauseContext?.stoppedAt || $now, reason: 'daily_budget_exceeded', totalCost: $json.pauseContext?.totalCost, budget: $json.pauseContext?.budget } } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "0f7029ff-0fe3-4b0f-b255-5082480ea602",
+      "name": "Notify HTTP Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ ${$workflow.name} HTTP error\\n\\nExecution: ${$execution.id}\\nPost: ${$json.postId ?? $json.id ?? 'n/a'}\\nStatus: ${$json.statusCode ?? 'n/a'}\\nMessage: ${$json.error?.message ?? $json.message ?? $json.body?.message ?? JSON.stringify($json.body ?? $json.error ?? $json).slice(0, 1500)}` } }}",
         "options": {}
       }
     }
@@ -432,6 +488,13 @@
         [
           {
             "node": "Extract Scored Posts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -475,6 +538,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -501,6 +571,11 @@
         [
           {
             "node": "Parse Scorer Response",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -561,6 +636,11 @@
             "node": "Fail Run",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
@@ -582,6 +662,11 @@
           },
           {
             "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }
@@ -607,6 +692,13 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     },
@@ -622,6 +714,42 @@
         [
           {
             "node": "Claude API Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complete Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fail Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pause Run": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
             "type": "main",
             "index": 0
           }

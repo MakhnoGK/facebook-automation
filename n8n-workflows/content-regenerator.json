@@ -1,0 +1,367 @@
+{
+  "id": "9aeb25d6-4c36-4f2f-87a8-04549eb50188",
+  "name": "Content Regenerator",
+  "nodes": [
+    {
+      "id": "a368d8c0-eb4d-4e51-adf8-285b2fd57b2f",
+      "name": "Regenerate Content Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "regenerate-content",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "780e99c7-d650-434e-aaf8-5316450a7a83",
+      "name": "Normalize Regeneration Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json?.body ?? $input.item.json;\nconst postIdRaw = source.postId;\nconst postId = Number(postIdRaw);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Invalid postId for regeneration: ${postIdRaw}`);\n}\nconst improvementHint = typeof source.improvementHint === 'string' ? source.improvementHint.trim() : '';\nreturn {\n  json: {\n    postId,\n    improvementHint,\n  },\n};"
+      }
+    },
+    {
+      "id": "d66bfd1d-b7c3-4b72-b25d-c955c19244fe",
+      "name": "Fetch Post Versions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $json.postId }}/versions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "bbf6d591-fb34-42a2-86e7-d8d1e916e884",
+      "name": "Select Active Version",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Normalize Regeneration Request').item.json;\nconst payload = $input.item.json;\nconst versions = Array.isArray(payload.body) ? payload.body : Array.isArray(payload.body?.versions) ? payload.body.versions : [];\nconst activeVersion = versions.find((entry) => entry?.isActive) ?? null;\nif (!activeVersion) {\n  throw new Error(`Active version not found for post ${request.postId}`);\n}\nreturn {\n  json: {\n    postId: request.postId,\n    improvementHint: request.improvementHint,\n    originalTextContent: typeof activeVersion.textContent === 'string' ? activeVersion.textContent : '',\n    originalImagePrompt: typeof activeVersion.imagePrompt === 'string' ? activeVersion.imagePrompt : '',\n  },\n};"
+      }
+    },
+    {
+      "id": "5c7d3107-b0cc-4c49-aa0c-36f8effb77e6",
+      "name": "Claude API Improve",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'claude-sonnet-4-6', max_tokens: 1024, system: 'You improve Ukrainian science and technology Facebook posts. Preserve factual accuracy, keep the text in Ukrainian, make the hook stronger, and return ONLY valid JSON with postText and imagePrompt.', messages: [ { role: 'user', content: `Поліпши цей Facebook-допис для української science/tech аудиторії.\\n\\nВимоги:\\n- Залиш текст українською мовою\\n- Зроби гачок сильнішим і конкретнішим\\n- Поліпши ясність і читабельність\\n- Збережи довжину в межах 150-300 слів\\n- Завершуй питанням для коментарів\\n- Додай 3-5 релевантних хештегів\\n- Не використовуй markdown\\n- Також онови imagePrompt англійською для DALL-E 3 у стилі editorial illustration, flat design, tech/science theme\\n\\nПоточний текст:\\n${$json.originalTextContent}\\n\\nПоточний imagePrompt:\\n${$json.originalImagePrompt || 'n/a'}\\n\\nПобажання від скорера:\\n${$json.improvementHint || 'Покращ будь-які слабкі місця самостійно.'}\\n\\nПоверни лише JSON:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}` } ] } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "a46d9ddb-804e-441e-97c7-5f10ce4ac5c4",
+      "name": "Parse Improvement Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconst request = $('Normalize Regeneration Request').item.json;\nif (source.statusCode === 429) {\n  throw new Error(`Anthropic rate limit reached for post ${request.postId}`);\n}\nif (source.error || (typeof source.statusCode === 'number' && source.statusCode >= 400)) {\n  throw new Error(`Claude improvement request failed for post ${request.postId}: ${JSON.stringify(source)}`);\n}\nconst textBlock = Array.isArray(source.content) ? source.content.find((entry) => entry?.type === 'text') : null;\nconst rawText = typeof textBlock?.text === 'string' ? textBlock.text.trim() : '';\nconst normalizedText = rawText.replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '').replace(/```$/i, '').trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(normalizedText);\n} catch (error) {\n  throw new Error(`Invalid Claude JSON for post ${request.postId}: ${error instanceof Error ? error.message : 'unknown error'}`);\n}\nconst postText = typeof parsed.postText === 'string' ? parsed.postText.trim() : '';\nconst imagePrompt = typeof parsed.imagePrompt === 'string' ? parsed.imagePrompt.trim() : '';\nif (!postText || !imagePrompt) {\n  throw new Error(`Claude response missing postText or imagePrompt for post ${request.postId}`);\n}\nreturn {\n  json: {\n    postId: request.postId,\n    improvementHint: request.improvementHint,\n    textContent: postText,\n    imagePrompt,\n  },\n};"
+      }
+    },
+    {
+      "id": "efed4af7-c7f2-4261-b7aa-b0b57f6da053",
+      "name": "Create Improved Version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}/versions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { textContent: $json.textContent, imagePrompt: $json.imagePrompt, createdBy: 'scorer_improvement' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "472089ea-a0de-483b-b959-fcaaf823c9d7",
+      "name": "Trigger Image Generator Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_URL + '/webhook/generate-image' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { postId: $('Parse Improvement Response').item.json.postId, imagePrompt: $('Parse Improvement Response').item.json.imagePrompt } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d420db44-0f8c-49c6-bd5c-4a603cf75533",
+      "name": "Send Success Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `✏️ Пост #${$('Parse Improvement Response').item.json.postId} перегенеровано (нова версія активна)` } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "d4664a3d-7e41-4b60-b7ce-27c21e4375b6",
+      "name": "Notify HTTP Error",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ ${$workflow.name} HTTP error\\n\\nExecution: ${$execution.id}\\nPost: ${$json.postId ?? $('Normalize Regeneration Request').item.json.postId ?? 'n/a'}\\nStatus: ${$json.statusCode ?? 'n/a'}\\nMessage: ${$json.error?.message ?? $json.message ?? $json.body?.message ?? JSON.stringify($json.body ?? $json.error ?? $json).slice(0, 1500)}` } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Regenerate Content Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Regeneration Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Regeneration Request": {
+      "main": [
+        [
+          {
+            "node": "Fetch Post Versions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Post Versions": {
+      "main": [
+        [
+          {
+            "node": "Select Active Version",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Active Version": {
+      "main": [
+        [
+          {
+            "node": "Claude API Improve",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API Improve": {
+      "main": [
+        [
+          {
+            "node": "Parse Improvement Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Improvement Response": {
+      "main": [
+        [
+          {
+            "node": "Create Improved Version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Improved Version": {
+      "main": [
+        [
+          {
+            "node": "Trigger Image Generator Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Image Generator Webhook": {
+      "main": [
+        [
+          {
+            "node": "Send Success Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Success Telegram": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}
