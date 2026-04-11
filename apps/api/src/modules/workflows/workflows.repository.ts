@@ -29,6 +29,21 @@ export class WorkflowRunsRepository {
     return this.workflowRunRepository.findOne({ where: { id } });
   }
 
+  async findByIdWithOperations(id: number): Promise<WorkflowRunEntity | null> {
+    return this.workflowRunRepository.findOne({
+      where: { id },
+      relations: { operations: true },
+      order: { operations: { startedAt: 'ASC' } },
+    });
+  }
+
+  async findAllByStatus(status: WorkflowRunStatus): Promise<WorkflowRunEntity[]> {
+    return this.workflowRunRepository.find({
+      where: { status },
+      order: { startedAt: 'DESC' },
+    });
+  }
+
   async findByRunId(runId: string): Promise<WorkflowRunEntity | null> {
     return this.workflowRunRepository.findOne({ where: { runId } });
   }
