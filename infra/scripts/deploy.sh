@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
-export DOCKER_CONFIG=~/.docker-ci
 set -eu
 
+DOCKER_CONFIG=~/.docker-ci
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 PROJECT_ROOT=$(CDPATH= cd -- "${SCRIPT_DIR}/../.." && pwd)
 ENV_FILE="${PROJECT_ROOT}/.env.prod"
