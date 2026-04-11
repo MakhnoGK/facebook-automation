@@ -6,11 +6,11 @@ export class MockFacebookClient implements IFacebookClient {
 
   async publishPost(
     text: string,
-    imageUrl?: string,
+    imageBuffer?: Buffer,
+    imageMimeType?: string,
   ): Promise<{ fbPostId: string }> {
-    const imageContext = imageUrl ? ` with image ${imageUrl}` : '';
     this.logger.log(
-      `[MOCK] Publishing post: "${text.substring(0, 60)}..."${imageContext}`,
+      `Mock publish: text length=${text.length}, hasImage=${Boolean(imageBuffer)}, mimeType=${imageMimeType ?? 'none'}`,
     );
 
     await new Promise((resolve) => setTimeout(resolve, 500));

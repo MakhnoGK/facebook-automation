@@ -58,22 +58,16 @@ export class FacebookClient implements IFacebookClient {
 
   async publishPost(
     text: string,
-    imageUrl?: string,
+    imageBuffer?: Buffer,
+    imageMimeType?: string,
   ): Promise<{ fbPostId: string }> {
-    if (imageUrl) {
-      const photo = await this.postGraph<FacebookGraphIdentifierResponse>(
-        `/${this.pageId}/photos`,
-        {
-          url: imageUrl,
-          published: 'false',
-        },
-      );
-
+    if (imageBuffer && imageMimeType) {
+      const photoId = await this.uploadPhoto(imageBuffer, imageMimeType);
       const post = await this.postGraph<FacebookGraphIdentifierResponse>(
         `/${this.pageId}/feed`,
         {
           message: text,
-          attached_media: JSON.stringify([{ media_fbid: photo.id }]),
+          attached_media: JSON.stringify([{ media_fbid: photoId }]),
         },
       );
 
@@ -191,6 +185,86 @@ export class FacebookClient implements IFacebookClient {
     return this.requestGraph<TResponse>('POST', path, payload);
   }
 
+  private async postGraphMultipart<TResponse>(
+    path: string,
+    formData: FormData,
+  ): Promise<TResponse> {
+    formData.append('access_token', this.accessToken);
+    const payload = Array.from(formData.entries()).reduce<
+      Record<string, string>
+    >((result, [key, value]) => {
+      result[key] = typeof value === 'string' ? value : '[binary]';
+      return result;
+    }, {});
+    const url = new URL(`https://graph.facebook.com/v22.0${path}`);
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(10_000),
+      });
+      const rawText = await response.text();
+      const parsed = this.parseJson(rawText);
+
+      if (!response.ok) {
+        this.logGraphError({
+          method: 'POST',
+          path,
+          payload,
+          statusCode: response.status,
+          responseBody: parsed,
+        });
+
+        const errorMessage =
+          this.extractGraphErrorMessage(parsed) ?? response.statusText;
+
+        if (response.status >= 400 && response.status < 500) {
+          throw new FacebookRejectedException(errorMessage);
+        }
+
+        throw new FacebookApiException(errorMessage);
+      }
+
+      return parsed as TResponse;
+    } catch (error: unknown) {
+      if (
+        error instanceof FacebookRejectedException ||
+        error instanceof FacebookApiException
+      ) {
+        throw error;
+      }
+
+      if (
+        error instanceof Error &&
+        (error.name === 'TimeoutError' || error.name === 'AbortError')
+      ) {
+        this.logGraphError({
+          method: 'POST',
+          path,
+          payload,
+          statusCode: 'timeout',
+          responseBody: null,
+          error,
+        });
+        throw new FacebookApiException('Request timeout');
+      }
+
+      this.logGraphError({
+        method: 'POST',
+        path,
+        payload,
+        statusCode: 'network_error',
+        responseBody: null,
+        error,
+      });
+
+      throw new FacebookApiException(
+        error instanceof Error ? error.message : 'Unknown Facebook API error',
+      );
+    }
+  }
+
   private async getGraph<TResponse>(
     path: string,
     payload: Record<string, string>,
@@ -284,6 +358,46 @@ export class FacebookClient implements IFacebookClient {
       throw new FacebookApiException(
         error instanceof Error ? error.message : 'Unknown Facebook API error',
       );
+    }
+  }
+
+  private async uploadPhoto(
+    imageBuffer: Buffer,
+    imageMimeType: string,
+  ): Promise<string> {
+    const formData = new FormData();
+    const extension = this.mimeTypeToExtension(imageMimeType);
+    const bytes = new Uint8Array(imageBuffer.length);
+
+    bytes.set(imageBuffer);
+
+    formData.append(
+      'source',
+      new Blob([bytes], { type: imageMimeType }),
+      `upload.${extension}`,
+    );
+    formData.append('published', 'false');
+
+    const photo = await this.postGraphMultipart<FacebookGraphIdentifierResponse>(
+      `/${this.pageId}/photos`,
+      formData,
+    );
+
+    return photo.id;
+  }
+
+  private mimeTypeToExtension(imageMimeType: string): string {
+    switch (imageMimeType) {
+      case 'image/jpeg':
+        return 'jpg';
+      case 'image/png':
+        return 'png';
+      case 'image/webp':
+        return 'webp';
+      default:
+        throw new FacebookApiException(
+          `Unsupported image mime type: ${imageMimeType}`,
+        );
     }
   }
 
