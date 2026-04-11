@@ -5,6 +5,8 @@ import {
 } from '@facebook-automation/shared';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import type { FacebookConfig } from '../../config/app.config';
+import { CredentialsModule } from '../credentials/credentials.module';
+import { FacebookCredentialsService } from '../credentials/facebook-credentials.service';
 import { PostsModule } from '../posts/posts.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { FacebookController } from './facebook.controller';
@@ -13,14 +15,15 @@ import { MockFacebookClient } from './clients/mock-facebook.client';
 import { PublishService } from './publish.service';
 
 @Module({
-  imports: [PostsModule, NotificationsModule],
+  imports: [PostsModule, NotificationsModule, CredentialsModule],
   controllers: [FacebookController],
   providers: [
     {
       provide: FACEBOOK_CLIENT,
-      inject: [ConfigService],
+      inject: [ConfigService, FacebookCredentialsService],
       useFactory: (
         config: ConfigService<{ facebook: FacebookConfig }, true>,
+        facebookCredentialsService: FacebookCredentialsService,
       ) => {
         const facebook = config.get('facebook', { infer: true });
 
@@ -28,7 +31,7 @@ import { PublishService } from './publish.service';
           return new MockFacebookClient();
         }
 
-        return new FacebookClient(facebook.pageId, facebook.accessToken);
+        return new FacebookClient(facebook.pageId, facebookCredentialsService);
       },
     },
     PublishService,

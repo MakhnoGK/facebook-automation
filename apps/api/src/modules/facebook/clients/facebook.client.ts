@@ -1,5 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { IFacebookClient, PostInsightsResult } from '@facebook-automation/shared';
+import { FacebookCredentialsService } from '../../credentials/facebook-credentials.service';
 import {
   FacebookApiException,
 } from '../exceptions/facebook-api.exception';
@@ -53,7 +54,7 @@ export class FacebookClient implements IFacebookClient {
 
   constructor(
     private readonly pageId: string,
-    private readonly accessToken: string,
+    private readonly facebookCredentialsService: FacebookCredentialsService,
   ) {}
 
   async publishPost(
@@ -189,7 +190,8 @@ export class FacebookClient implements IFacebookClient {
     path: string,
     formData: FormData,
   ): Promise<TResponse> {
-    formData.append('access_token', this.accessToken);
+    const accessToken = await this.facebookCredentialsService.getPageToken();
+    formData.append('access_token', accessToken);
     const payload = Array.from(formData.entries()).reduce<
       Record<string, string>
     >((result, [key, value]) => {
@@ -277,9 +279,10 @@ export class FacebookClient implements IFacebookClient {
     path: string,
     payload: Record<string, string>,
   ): Promise<TResponse> {
+    const accessToken = await this.facebookCredentialsService.getPageToken();
     const params = new URLSearchParams({
       ...payload,
-      access_token: this.accessToken,
+      access_token: accessToken,
     });
     const url = new URL(`https://graph.facebook.com/v22.0${path}`);
     if (method === 'GET') {
@@ -432,7 +435,7 @@ export class FacebookClient implements IFacebookClient {
   }): void {
     const { access_token: _ignored, ...safePayload } = {
       ...context.payload,
-      access_token: this.accessToken,
+      access_token: '[REDACTED]',
     };
 
     this.logger.error('Facebook Graph API request failed', {

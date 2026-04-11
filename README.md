@@ -56,3 +56,136 @@ Configure the following secrets in **Settings → Secrets and variables → Acti
 - Every pull request triggers **CI** (lint + typecheck + build).
 - Merging or pushing directly to the `prod` branch triggers the **Deploy** workflow, which SSHes into the home server over Tailscale and runs `infra/scripts/deploy.sh`.
 - n8n workflow exports are triggered manually via **Actions → Export n8n Workflows → Run workflow**.
+
+## Facebook Token Bootstrap
+
+The Facebook page token is now stored in the `facebook_credentials` table and refreshed outside the app lifecycle. The app still supports `FACEBOOK_ACCESS_TOKEN` during migration, but the primary path is DB-backed credentials.
+
+### Required environment variables
+
+Make sure these values are present in `.env.local`, `.env.prod`, or your deployment environment:
+
+```sh
+FACEBOOK_PAGE_ID=your_page_id
+FACEBOOK_APP_ID=your_app_id
+FACEBOOK_APP_SECRET=your_app_secret
+INTERNAL_API_KEY=your-random-32-char-string-here
+```
+
+### First-time bootstrap with SQL
+
+Run the migrations first:
+
+```sh
+pnpm db:migrate:local
+```
+
+Insert the initial long-lived user token and page token manually:
+
+```sql
+INSERT INTO facebook_credentials (
+  app_id,
+  app_secret,
+  user_access_token,
+  page_access_token,
+  token_expires_at,
+  last_refreshed_at
+)
+VALUES (
+  'YOUR_FACEBOOK_APP_ID',
+  'YOUR_FACEBOOK_APP_SECRET',
+  'YOUR_LONG_LIVED_USER_ACCESS_TOKEN',
+  'YOUR_PAGE_ACCESS_TOKEN',
+  NOW() + INTERVAL '60 days',
+  NOW()
+);
+```
+
+Only one row must exist in `facebook_credentials`. The service enforces this singleton contract and will fail fast if multiple rows appear.
+
+### How to obtain the first token
+
+Per Meta's official access token flow, you first need a short-lived **User** token, then exchange it for a long-lived User token, and only after that request the Page token from `/accounts` ([Meta docs](https://developers.facebook.com/docs/facebook-login/guides/access-tokens/get-long-lived)).
+
+1. In Meta for Developers, create or open your app and make sure your Facebook account has access to that app in development mode.
+2. Make sure the same Facebook account has a role on the target Facebook Page.
+3. Open Graph API Explorer and generate a short-lived **User** token for your app.
+4. Grant the page-related permissions your automation needs. At minimum for bootstrap, the token must be able to list pages; for posting/comment automation you will typically also need the page publishing/engagement permissions already used by your app.
+5. Exchange that short-lived token for a long-lived User token:
+
+```sh
+curl "https://graph.facebook.com/v22.0/oauth/access_token?grant_type=fb_exchange_token&client_id=$FACEBOOK_APP_ID&client_secret=$FACEBOOK_APP_SECRET&fb_exchange_token=$SHORT_LIVED_USER_TOKEN"
+```
+
+6. Use the returned long-lived User token to fetch the Page token:
+
+```sh
+curl "https://graph.facebook.com/v22.0/me/accounts?access_token=$LONG_LIVED_USER_TOKEN&fields=id,name,access_token"
+```
+
+7. In the response, find the object where `id` equals your `FACEBOOK_PAGE_ID` and copy its `access_token`.
+8. Bootstrap the app with either:
+   SQL insert into `facebook_credentials`, or
+   `PATCH /api/credentials/facebook` with the long-lived User token and expiry date.
+
+If `/me/accounts` does not return your page, the usual cause is one of these:
+
+- the token belongs to a different Facebook user
+- that user does not have a role on the page
+- the app did not receive the needed page permissions
+- you generated a Page token too early instead of starting from a User token
+
+### Bootstrap via internal API
+
+If you already have a refreshed user token and want the backend to resolve/store the page token for you:
+
+```sh
+curl -X PATCH http://localhost:3001/api/credentials/facebook \
+  -H 'Content-Type: application/json' \
+  -H 'x-internal-key: YOUR_INTERNAL_API_KEY' \
+  -d '{
+    "user_access_token": "YOUR_LONG_LIVED_USER_ACCESS_TOKEN",
+    "expires_at": "YOUR_TOKEN_EXPIRES_AT_ISO_UTC"
+  }'
+```
+
+If you are bootstrapping manually and do not have the exact expiry timestamp from Facebook yet, use the real refresh time plus 60 days. For example, if the token was refreshed on April 11, 2026 at 17:36 in Kyiv time, the matching UTC timestamp is:
+
+```text
+2026-06-10T14:36:00.000Z
+```
+
+### n8n workflow
+
+Import [n8n-workflows/token-refresher.json](/Users/hryhorii.khyzhniakov/projects/facebook-automation/n8n-workflows/token-refresher.json) into n8n.
+
+Expected n8n environment variables:
+
+```sh
+NESTJS_API_URL=http://localhost:3001
+NESTJS_API_KEY=your-random-32-char-string-here
+FACEBOOK_APP_ID=your_app_id
+FACEBOOK_APP_SECRET=your_app_secret
+FACEBOOK_PAGE_ID=your_page_id
+TELEGRAM_CHAT_ID=your_chat_id
+```
+
+If you run n8n through this repository's Docker Compose, `NESTJS_API_KEY` is already mapped from `INTERNAL_API_KEY`, so both values should be the same secret.
+`FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`, and `FACEBOOK_PAGE_ID` must also be available inside the `n8n` container, not only inside the API container.
+
+For local development, keep the same values in `.env.local` as well, especially:
+
+```sh
+FACEBOOK_APP_ID=your_app_id
+FACEBOOK_APP_SECRET=your_app_secret
+FACEBOOK_PAGE_ID=your_page_id
+INTERNAL_API_KEY=your-random-32-char-string-here
+NESTJS_API_KEY=your-random-32-char-string-here
+NESTJS_API_URL=http://localhost:3001
+TELEGRAM_CHAT_ID=your_chat_id
+```
+
+The workflow sends Telegram messages through plain HTTP requests using `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, so no separate Telegram credential is required in n8n. The workflow now owns the whole automation:
+
+- manual trigger or every 50 days: refreshes the Facebook user token, resolves the page token, persists both via the internal API, and sends success/failure alerts
+- daily at 09:00: checks `days_remaining` from the internal status endpoint and sends `⚠️ FB token expires in {N} days. Refresh needed.` when the token is within 7 days of expiry

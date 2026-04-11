@@ -1,0 +1,486 @@
+{
+  "id": "3cc0fca8-08e1-4c01-b68d-47ef6b287f1b",
+  "name": "Facebook Token Automation",
+  "nodes": [
+    {
+      "id": "5d8f3f13-4c3d-4655-a31a-b780f4d93490",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        220,
+        180
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a8410dd0-21e3-4b96-b36e-0fc9f3fcd0d0",
+      "name": "Refresh Every 50 Days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        360
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 50
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9e0f73ea-10c4-4c12-80e1-c89fc8195f3c",
+      "name": "Daily Expiry Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        620
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "65007087-24f1-4bc0-a689-5a4820aca69b",
+      "name": "Get Status For Refresh",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        280
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/credentials/facebook/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY || $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0f43a1e3-3062-4ce8-ad69-ac66764718c7",
+      "name": "Exchange User Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        280
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.facebook.com/oauth/access_token",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "fb_exchange_token"
+            },
+            {
+              "name": "client_id",
+              "value": "={{ $env.FACEBOOK_APP_ID }}"
+            },
+            {
+              "name": "client_secret",
+              "value": "={{ $env.FACEBOOK_APP_SECRET }}"
+            },
+            {
+              "name": "fb_exchange_token",
+              "value": "={{ $('Get Status For Refresh').item.json.user_access_token }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "67cfed53-4371-41e3-bdf8-bb12280f92ef",
+      "name": "Fetch Page Token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        280
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.facebook.com/v22.0/me/accounts",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "access_token",
+              "value": "={{ $('Exchange User Token').item.json.access_token }}"
+            },
+            {
+              "name": "fields",
+              "value": "id,access_token"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d393ee05-8c0d-4fa9-a7e0-a70515d95df7",
+      "name": "Prepare Update Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        280
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const pageId = String($env.FACEBOOK_PAGE_ID || '').trim();\nif (!pageId) {\n  throw new Error('FACEBOOK_PAGE_ID is not configured in n8n env');\n}\nconst exchangePayload = $('Exchange User Token').item.json;\nconst accountsPayload = $input.item.json;\nconst accounts = Array.isArray(accountsPayload.data) ? accountsPayload.data : [];\nconst page = accounts.find((entry) => String(entry?.id || '') === pageId);\nif (!page?.access_token) {\n  throw new Error(`Page access token for page ${pageId} was not found in /me/accounts response`);\n}\nconst now = new Date();\nconst expiresInSeconds = Number(exchangePayload.expires_in ?? 60 * 24 * 60 * 60);\nconst expiresAt = new Date(now.getTime() + expiresInSeconds * 1000);\nconst days = Math.max(0, Math.ceil((expiresAt.getTime() - now.getTime()) / 86400000));\nreturn {\n  json: {\n    user_access_token: String(exchangePayload.access_token || '').trim(),\n    page_access_token: String(page.access_token || '').trim(),\n    expires_at: expiresAt.toISOString(),\n    expires_date: expiresAt.toISOString().slice(0, 10),\n    days,\n  },\n};"
+      }
+    },
+    {
+      "id": "c86f6160-9d25-4409-92c8-55720410d0c1",
+      "name": "Persist Refreshed Tokens",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        280
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/credentials/facebook",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY || $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { user_access_token: $json.user_access_token, page_access_token: $json.page_access_token, expires_at: $json.expires_at } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b7f6cb04-dddb-48b1-8787-6a3b2a2918a6",
+      "name": "Telegram Refresh Success",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        220
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `✅ FB token refreshed. Expires: ${$json.expires_at}. Days: ${$json.days_remaining}` } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "5a01cf90-23d5-41f7-9fe8-235bc5816bc6",
+      "name": "Get Status For Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        620
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/credentials/facebook/status",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY || $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "74d2f27b-f07d-48de-b586-436693d230b7",
+      "name": "Is Expiring Soon?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        740,
+        620
+      ],
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{ $json.days_remaining }}",
+              "operation": "smallerEqual",
+              "value2": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7d9f9a8b-2b03-4ec9-99a9-8b7e3d4db33f",
+      "name": "Telegram Expiry Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        560
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ FB token expires in ${$json.days_remaining} days. Refresh needed.` } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "f7db6db8-ee36-4e5d-a7ab-40bbca17f1d0",
+      "name": "Prepare Failure Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1460,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $input.item.json;\nconst errorMessage = payload?.message || payload?.error?.message || payload?.error || payload?.statusMessage || JSON.stringify(payload);\nreturn {\n  json: {\n    error: typeof errorMessage === 'string' ? errorMessage : JSON.stringify(errorMessage),\n  },\n};"
+      }
+    },
+    {
+      "id": "279f4700-0a6f-43e6-845f-531e2f4694f4",
+      "name": "Telegram Refresh Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        460
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `❌ FB token refresh failed: ${$json.error}` } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Status For Refresh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refresh Every 50 Days": {
+      "main": [
+        [
+          {
+            "node": "Get Status For Refresh",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Expiry Check": {
+      "main": [
+        [
+          {
+            "node": "Get Status For Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Status For Refresh": {
+      "main": [
+        [
+          {
+            "node": "Exchange User Token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Exchange User Token": {
+      "main": [
+        [
+          {
+            "node": "Fetch Page Token",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Page Token": {
+      "main": [
+        [
+          {
+            "node": "Prepare Update Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Update Payload": {
+      "main": [
+        [
+          {
+            "node": "Persist Refreshed Tokens",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Refreshed Tokens": {
+      "main": [
+        [
+          {
+            "node": "Telegram Refresh Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Status For Alert": {
+      "main": [
+        [
+          {
+            "node": "Is Expiring Soon?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Expiring Soon?": {
+      "main": [
+        [
+          {
+            "node": "Telegram Expiry Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare Failure Message": {
+      "main": [
+        [
+          {
+            "node": "Telegram Refresh Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1",
+    "timezone": "Europe/Kiev"
+  },
+  "versionId": "2",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

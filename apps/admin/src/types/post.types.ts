@@ -42,6 +42,8 @@ export interface Post {
   publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  contentVersionsCount?: number;
+  imagesCount?: number;
 }
 
 export interface PaginatedResponse<T> {
@@ -67,6 +69,7 @@ export interface PostsQueryFilters {
   sourceName?: PostSourceName;
   recommendation?: PostRecommendation;
   suggestedForGroups?: boolean;
+  includeCounts?: boolean;
   orderBy?: 'createdAt' | 'scorerScore' | 'scheduledAt';
   order?: 'ASC' | 'DESC';
   page?: number;
@@ -77,4 +80,42 @@ export interface UpdatePostPayload {
   generatedText?: string;
   imagePrompt?: string;
   scheduledAt?: string | null;
+}
+
+export type PostVersionCreatedBy =
+  | 'automated'
+  | 'scorer_improvement'
+  | 'manual_regeneration';
+
+export interface PostVersionScore {
+  value?: number;
+  recommendation?: PostRecommendation | string;
+  dimensions?: ScorerDimensions | null;
+  reasoning?: string | null;
+  suggestedForGroups?: boolean;
+}
+
+export interface PostContentVersion {
+  id: string;
+  postId: number;
+  textContent: string;
+  imagePrompt: string | null;
+  score: PostVersionScore | null;
+  scorerSuggestions: string | null;
+  createdBy: PostVersionCreatedBy;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export type PostImageSource = 'generated' | 'uploaded';
+
+export interface PostImage {
+  id: string;
+  postId: number;
+  url: string;
+  storagePath: string | null;
+  promptUsed: string | null;
+  source: PostImageSource;
+  isActive: boolean;
+  createdAt: string;
 }

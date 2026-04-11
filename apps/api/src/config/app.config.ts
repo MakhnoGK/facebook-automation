@@ -12,6 +12,8 @@ export interface AppConfig {
 
 export interface FacebookConfig {
   pageId: string;
+  appId: string;
+  appSecret: string;
   accessToken: string;
   mockMode: boolean;
 }
@@ -39,6 +41,8 @@ export const facebookConfig = registerAs(
   'facebook',
   (): FacebookConfig => ({
     pageId: process.env['FACEBOOK_PAGE_ID'] ?? '',
+    appId: process.env['FACEBOOK_APP_ID'] ?? '',
+    appSecret: process.env['FACEBOOK_APP_SECRET'] ?? '',
     accessToken: process.env['FACEBOOK_ACCESS_TOKEN'] ?? '',
     mockMode: process.env['FACEBOOK_MOCK_MODE'] !== 'false',
   }),

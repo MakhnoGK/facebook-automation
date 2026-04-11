@@ -101,6 +101,18 @@ export function PostCard({ post }: PostCardProps) {
                   For groups
                 </Badge>
               ) : null}
+
+              {(post.imagesCount ?? 0) > 1 ? (
+                <Badge variant="outline">
+                  🖼 {post.imagesCount}
+                </Badge>
+              ) : null}
+
+              {(post.contentVersionsCount ?? 0) > 1 ? (
+                <Badge variant="outline">
+                  📝 v{post.contentVersionsCount}
+                </Badge>
+              ) : null}
             </div>
 
             <div className="shrink-0 text-right">

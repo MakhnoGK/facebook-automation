@@ -11,6 +11,10 @@ export const api = axios.create({
   },
 });
 
+export function getInternalApiHeaders(): Record<string, string> {
+  return apiKey ? { 'x-internal-key': apiKey } : {};
+}
+
 interface ApiErrorPayload {
   message?: string | string[];
 }

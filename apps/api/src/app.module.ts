@@ -19,6 +19,7 @@ import { AiModule } from './modules/ai/ai.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { ApiUsageModule } from './modules/api-usage/api-usage.module';
 import { CommentsModule } from './modules/comments/comments.module';
+import { CredentialsModule } from './modules/credentials/credentials.module';
 import { FacebookModule } from './modules/facebook/facebook.module';
 import { NewsCollectorModule } from './modules/news-collector/news-collector.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -57,15 +58,21 @@ const repoRoot = resolve(process.cwd(), '../..');
         N8N_WEBHOOK_URL: Joi.string().uri().allow('').default(''),
         FACEBOOK_MOCK_MODE: Joi.boolean().default(true),
         FACEBOOK_PAGE_ID: Joi.string().when('FACEBOOK_MOCK_MODE', {
-          is: 'false',
+          is: false,
           then: Joi.required(),
           otherwise: Joi.allow('').optional(),
         }),
-        FACEBOOK_ACCESS_TOKEN: Joi.string().when('FACEBOOK_MOCK_MODE', {
-          is: 'false',
+        FACEBOOK_APP_ID: Joi.string().when('FACEBOOK_MOCK_MODE', {
+          is: false,
           then: Joi.required(),
           otherwise: Joi.allow('').optional(),
         }),
+        FACEBOOK_APP_SECRET: Joi.string().when('FACEBOOK_MOCK_MODE', {
+          is: false,
+          then: Joi.required(),
+          otherwise: Joi.allow('').optional(),
+        }),
+        FACEBOOK_ACCESS_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_CHAT_ID: Joi.string().allow('').optional(),
       }),
@@ -97,6 +104,7 @@ const repoRoot = resolve(process.cwd(), '../..');
     WorkflowsModule,
     AnalyticsModule,
     ApiUsageModule,
+    CredentialsModule,
     FacebookModule,
     AiModule,
     NotificationsModule,
