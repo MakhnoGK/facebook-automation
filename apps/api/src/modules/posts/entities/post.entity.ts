@@ -16,7 +16,8 @@ import type { JsonObject } from '../../../database/types/json.types';
 
 export enum PostSourceName {
   ARXIV = 'arxiv',
-  HACKER_NEWS = 'hackernews',
+  DEVTO = 'devto',
+  NASA_APOD = 'nasa_apod',
   REDDIT = 'reddit',
 }
 

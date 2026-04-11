@@ -1,6 +1,6 @@
 {
-  "id": "c9bf9e57-1685-4c89-bafb-ff5af830be8a",
-  "name": "HackerNews Collector",
+  "id": "a9b8c7d6-1234-4567-89ab-cdef01234567",
+  "name": "NASA APOD Collector",
   "nodes": [
     {
       "id": "b2b3b4b5-c2c3-d2d3-e2e3-f2f3f4f5f6f7",
@@ -16,7 +16,7 @@
           "interval": [
             {
               "field": "cronExpression",
-              "expression": "0 9 * * *"
+              "expression": "30 9 * * *"
             }
           ]
         }
@@ -24,7 +24,7 @@
     },
     {
       "id": "c2c3c4c5-d2d3-e2e3-f2f3-a2a3a4a5a6a7",
-      "name": "Fetch HN Stories",
+      "name": "Fetch NASA APOD",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -33,25 +33,30 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "https://hn.algolia.com/api/v1/search",
+        "url": "https://api.nasa.gov/planetary/apod",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
             {
-              "name": "tags",
-              "value": "story"
+              "name": "api_key",
+              "value": "={{ $env.NASA_API_KEY || 'DEMO_KEY' }}"
             },
             {
-              "name": "query",
-              "value": "(AI OR \"machine learning\" OR science OR space OR technology)"
+              "name": "count",
+              "value": "5"
             },
             {
-              "name": "numericFilters",
-              "value": "points>50"
-            },
+              "name": "thumbs",
+              "value": "true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
             {
-              "name": "hitsPerPage",
-              "value": "20"
+              "name": "User-Agent",
+              "value": "fb-automation-bot/1.0"
             }
           ]
         },
@@ -60,7 +65,7 @@
     },
     {
       "id": "d2d3d4d5-e2e3-f2f3-a2a3-b2b3b4b5b6b7",
-      "name": "Extract Hits",
+      "name": "Extract Items",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -69,7 +74,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const items = $input.all();\nconst root = items[0].json;\nconst hits = Array.isArray(root.hits) ? root.hits : [];\n// Accept all stories with a title — text posts (Ask HN) get HN permalink as URL\nreturn hits\n  .filter(hit => hit.title && hit.title.trim().length > 0)\n  .map(hit => ({ json: hit }));"
+        "jsCode": "const items = $input.all();\nlet entries = [];\nfor (const item of items) {\n  const payload = item.json;\n  if (Array.isArray(payload)) {\n    entries = entries.concat(payload);\n  } else if (payload && typeof payload === 'object') {\n    entries.push(payload);\n  }\n}\nreturn entries\n  .filter(entry => entry && entry.title && entry.date)\n  .map(entry => ({ json: entry }));"
       }
     },
     {
@@ -97,7 +102,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const hit = $input.item.json;\nconst hnPermalink = 'https://news.ycombinator.com/item?id=' + hit.objectID;\nconst sourceUrl = (hit.url || hnPermalink).trim();\nconst sourceTitle = (hit.title || '').trim().slice(0, 500);\nconst points = hit.points || 0;\nconst tags = Array.isArray(hit._tags) ? hit._tags.join(', ') : '';\nconst storyText = hit.story_text ? hit.story_text.replace(/<[^>]+>/g, ' ').trim() : '';\nlet rawContent = 'Title: ' + sourceTitle + '\\n\\nHN Points: ' + points + '\\n\\nURL: ' + sourceUrl;\nif (storyText) {\n  rawContent += '\\n\\n' + storyText.slice(0, 7500);\n}\nif (tags) {\n  rawContent += '\\n\\nTags: ' + tags;\n}\nconst publishedAt = hit.created_at || new Date().toISOString();\nreturn { json: { sourceUrl, sourceTitle, sourceName: 'hackernews', rawContent, publishedAt } };"
+        "jsCode": "const entry = $input.item.json;\nconst date = String(entry.date || '').trim();\nconst compactDate = date.replace(/-/g, '').slice(2);\nconst sourceUrl = compactDate\n  ? 'https://apod.nasa.gov/apod/ap' + compactDate + '.html'\n  : (entry.hdurl || entry.url || '').toString();\nconst sourceTitle = String(entry.title || '').trim().slice(0, 500);\nconst explanation = String(entry.explanation || '').trim();\nconst mediaType = entry.media_type || 'image';\nconst mediaUrl = entry.hdurl || entry.url || '';\nconst copyright = entry.copyright ? String(entry.copyright).trim() : '';\nlet rawContent = 'Title: ' + sourceTitle + '\\n\\nDate: ' + date + '\\n\\nMedia type: ' + mediaType;\nif (mediaUrl) {\n  rawContent += '\\n\\nMedia URL: ' + mediaUrl;\n}\nif (copyright) {\n  rawContent += '\\n\\nCopyright: ' + copyright;\n}\nif (explanation) {\n  rawContent += '\\n\\n' + explanation.slice(0, 7500);\n}\nconst publishedAt = date ? new Date(date + 'T00:00:00Z').toISOString() : new Date().toISOString();\nreturn { json: { sourceUrl, sourceTitle, sourceName: 'nasa_apod', rawContent, publishedAt } };"
       }
     },
     {
@@ -144,7 +149,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const res = $input.item.json;\nif (res.error || res.statusCode >= 400) {\n  console.log('HN ingest error: ' + JSON.stringify(res));\n} else {\n  console.log('HN article ingested | id: ' + res.id + ' | isDuplicate: ' + res.isDuplicate);\n}\nreturn { json: res };"
+        "jsCode": "const res = $input.item.json;\nif (res.error || res.statusCode >= 400) {\n  console.log('NASA APOD ingest error: ' + JSON.stringify(res));\n} else {\n  console.log('NASA APOD entry ingested | id: ' + res.id + ' | isDuplicate: ' + res.isDuplicate);\n}\nreturn { json: res };"
       }
     },
     {
@@ -253,18 +258,18 @@
         ]
       ]
     },
-    "Fetch HN Stories": {
+    "Fetch NASA APOD": {
       "main": [
         [
           {
-            "node": "Extract Hits",
+            "node": "Extract Items",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Extract Hits": {
+    "Extract Items": {
       "main": [
         [
           {
@@ -318,11 +323,6 @@
             "node": "Log Result",
             "type": "main",
             "index": 0
-          },
-          {
-            "node": "Fail Run",
-            "type": "main",
-            "index": 0
           }
         ]
       ]
@@ -342,7 +342,7 @@
       "main": [
         [
           {
-            "node": "Fetch HN Stories",
+            "node": "Fetch NASA APOD",
             "type": "main",
             "index": 0
           }
