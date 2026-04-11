@@ -26,6 +26,12 @@ export class UpdateInternalPostDto {
   @IsEnum(PostStatus)
   status?: PostStatus;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  systemNote?: string;
+
   @ApiPropertyOptional({ type: PostSourceReferenceDto, isArray: true })
   @IsOptional()
   @IsArray()

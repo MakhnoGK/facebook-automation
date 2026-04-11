@@ -200,7 +200,7 @@
       ],
       "parameters": {
         "method": "PATCH",
-        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $json.postId }}",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

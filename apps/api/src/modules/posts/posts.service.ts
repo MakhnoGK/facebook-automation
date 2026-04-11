@@ -248,6 +248,10 @@ export class PostsService {
       post.status = dto.status;
     }
 
+    if (dto.systemNote !== undefined) {
+      post.systemNote = dto.systemNote;
+    }
+
     if (dto.sources !== undefined) {
       post.sources = dto.sources.map((source) => ({
         url: source.url,
