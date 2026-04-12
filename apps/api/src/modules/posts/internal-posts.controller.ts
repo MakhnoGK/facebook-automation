@@ -27,6 +27,7 @@ import { PostImageEntity } from './entities/post-image.entity';
 import { PostImagesService } from './post-images.service';
 import { PostVersionsService } from './post-versions.service';
 import { PostsService } from './posts.service';
+import { PostEntity } from './entities/post.entity';
 
 @ApiTags('internal-posts')
 @ApiHeader({
@@ -123,7 +124,7 @@ export class InternalPostsController {
   async updateInternalPost(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateInternalPostDto,
-  ) {
+  ): Promise<PostEntity> {
     return this.postsService.updateInternalPost(id, dto);
   }
 }

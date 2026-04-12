@@ -68,7 +68,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No draft posts found for content generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body)\n  ? body\n  : Array.isArray(body?.data)\n    ? body.data\n    : Array.isArray(body?.posts)\n      ? body.posts\n      : [];\nif (posts.length === 0) {\n  console.log('No draft posts found for content generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
       }
     },
     {
@@ -189,12 +189,22 @@
       ],
       "parameters": {
         "conditions": {
-          "boolean": [
+          "combinator": "and",
+          "conditions": [
             {
-              "value1": "={{ $json.parseError === true }}",
-              "operation": "true"
+              "leftValue": "={{ $json.parseError }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
-          ]
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          }
         }
       }
     },
@@ -209,7 +219,7 @@
       ],
       "parameters": {
         "method": "PATCH",
-        "url": "={{ $env.NESTJS_API_URL }}/api/posts/{{ $json.postId }}",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -321,12 +331,48 @@
       "onError": "continueErrorOutput"
     },
     {
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Mark As Generated",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        420
+      ],
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Claude Response').item.json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'generated' } }}",
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
       "id": "76f313cb-8bd6-4f3a-a57b-a304d28f2663",
       "name": "Log Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2440,
+        2660,
         420
       ],
       "parameters": {
@@ -638,14 +684,14 @@
       "main": [
         [
           {
-            "node": "Record API Usage",
+            "node": "Reset Post To Draft",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Reset Post To Draft",
+            "node": "Record API Usage",
             "type": "main",
             "index": 0
           }
@@ -705,6 +751,29 @@
       ]
     },
     "Update Generated Post": {
+      "main": [
+        [
+          {
+            "node": "Mark As Generated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark As Generated": {
       "main": [
         [
           {
