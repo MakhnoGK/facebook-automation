@@ -309,7 +309,7 @@
       "main": [
         [
           {
-            "node": "Trigger Image Generator Webhook",
+            "node": "Send Success Telegram",
             "type": "main",
             "index": 0
           }

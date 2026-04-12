@@ -304,19 +304,41 @@ export class PostsService {
     id: number,
     dto: RegeneratePostContentDto,
   ): Promise<void> {
-    const post = await this.findById(id);
-    const activeVersion = await this.postVersionsService.findActive(id);
-
-    if (!activeVersion) {
-      throw new ActivePostVersionNotFoundException(id);
-    }
-
     const appConfig = this.configService.get('app', { infer: true });
 
     if (appConfig.n8nWebhookUrl === '') {
       throw new InternalServerErrorException(
         'N8N_WEBHOOK_URL is not configured',
       );
+    }
+
+    const hasImprovementHint =
+      typeof dto.improvementHint === 'string' && dto.improvementHint.trim() !== '';
+
+    if (!hasImprovementHint) {
+      const imageGenerationWebhookUrl = this.resolveImageGenerationWebhookUrl(
+        appConfig.n8nWebhookUrl,
+      );
+      const imageResponse = await this.postImageRegenerationRequest(
+        id,
+        imageGenerationWebhookUrl,
+      );
+
+      if (!imageResponse.ok) {
+        throw new BadGatewayException(
+          `Failed to trigger image generation webhook at ${imageGenerationWebhookUrl}. HTTP ${imageResponse.status}`,
+        );
+      }
+
+      this.logger.log(`Triggered image regeneration webhook for post ${id}`);
+      return;
+    }
+
+    const post = await this.findById(id);
+    const activeVersion = await this.postVersionsService.findActive(id);
+
+    if (!activeVersion) {
+      throw new ActivePostVersionNotFoundException(id);
     }
 
     const regenerationWebhookUrl = this.resolveRegenerationWebhookUrl(
@@ -353,6 +375,29 @@ export class PostsService {
     }
 
     this.logger.log(`Triggered regeneration webhook for post ${post.id}`);
+  }
+
+  private async postImageRegenerationRequest(
+    postId: number,
+    webhookUrl: string,
+  ): Promise<Response> {
+    try {
+      return await fetch(webhookUrl, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          postId,
+        }),
+      });
+    } catch (error) {
+      throw new BadGatewayException(
+        `Failed to reach image generation webhook at ${webhookUrl}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private resolveRegenerationWebhookUrl(rawUrl: string): string {
@@ -400,6 +445,30 @@ export class PostsService {
     }
 
     url.pathname = `${normalizedPath}/webhook/manual-generate`;
+    return url.toString();
+  }
+
+  private resolveImageGenerationWebhookUrl(rawUrl: string): string {
+    const url = new URL(rawUrl);
+    const normalizedPath = url.pathname.replace(/\/$/, '');
+
+    if (
+      normalizedPath === '/webhook/generate-image' ||
+      normalizedPath === '/webhook-test/generate-image'
+    ) {
+      return url.toString();
+    }
+
+    if (normalizedPath === '') {
+      url.pathname = '/webhook/generate-image';
+      return url.toString();
+    }
+
+    if (normalizedPath.includes('/webhook/')) {
+      return url.toString();
+    }
+
+    url.pathname = `${normalizedPath}/webhook/generate-image`;
     return url.toString();
   }
 

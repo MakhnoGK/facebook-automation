@@ -100,7 +100,10 @@ export class InternalPostsController {
 
   @Post(':id/regenerate')
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiOperation({ summary: 'Trigger n8n content regeneration for a post' })
+  @ApiOperation({
+    summary:
+      'Trigger n8n text improvement or image regeneration for a post',
+  })
   @ApiResponse({
     status: HttpStatus.ACCEPTED,
     description: 'Regeneration webhook triggered successfully',
