@@ -125,7 +125,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const post = $('Prepare Image Generation Input').item.json;\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
+        "jsCode": "let post;\ntry {\n  post = $('Prepare Image Generation Input').item.json;\n} catch {\n  try {\n    post = $('Resolve Webhook Image Prompt').item.json;\n  } catch {\n    throw new Error('Image generation input context was not found for budget evaluation');\n  }\n}\nconst payload = $input.item.json;\nconst budgetRaw = $env.OPENAI_DAILY_BUDGET_USD || '2.0';\nconst budget = Number.parseFloat(budgetRaw);\nconst totalCost = Number(payload.totalCost ?? 0);\nif (totalCost >= budget) {\n  console.warn(`Daily OpenAI budget reached, stopping | total=${totalCost.toFixed(6)} | budget=${budget.toFixed(6)}`);\n  return {\n    json: {\n      ...post,\n      route: 'pause',\n      pauseContext: {\n        stoppedAt: new Date().toISOString(),\n        reason: 'daily_budget_exceeded',\n        totalCost,\n        budget,\n      },\n    },\n  };\n}\nreturn {\n  json: {\n    ...post,\n    route: 'continue',\n    openaiDailyCost: totalCost,\n    openaiDailyBudget: budget,\n  },\n};"
       }
     },
     {
@@ -156,7 +156,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { model: 'dall-e-3', prompt: $json.imagePrompt, n: 1, size: '1024x1024', quality: 'standard', response_format: 'url' } }}",
+        "jsonBody": "={{ { model: 'gpt-image-1.5', prompt: $json.imagePrompt, size: '1024x1024', quality: 'medium', output_format: 'png' } }}",
         "options": {}
       }
     },
@@ -171,7 +171,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const originalPost = $('Evaluate Daily Budget').item.json;\nconst source = $input.item.json;\nconst statusCode = Number(source.statusCode ?? 0);\nconst errorDetails = source.body?.error ?? source.error ?? null;\nconst errorMessage = typeof errorDetails?.message === 'string'\n  ? errorDetails.message\n  : typeof source.message === 'string'\n    ? source.message\n    : 'OpenAI image generation failed';\nif (statusCode === 429) {\n  console.warn(`OpenAI rate limit reached, stopping workflow | postId=${originalPost.id}`);\n  return [];\n}\nif (source.error || statusCode >= 400) {\n  const isPolicyRejection = statusCode === 400 && /policy|safety/i.test(errorMessage);\n  const notePrefix = isPolicyRejection\n    ? 'OpenAI content policy rejection'\n    : 'OpenAI image generation failed';\n  const systemNote = `${notePrefix}: ${errorMessage}`.slice(0, 2000);\n  if (isPolicyRejection) {\n    console.warn(`OpenAI policy rejection for post ${originalPost.id}: ${errorMessage}`);\n  } else {\n    console.error(`OpenAI image generation failed for post ${originalPost.id}: ${errorMessage}`);\n  }\n  return {\n    json: {\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote,\n    },\n  };\n}\nconst openaiImageUrl = source.data?.[0]?.url;\nif (typeof openaiImageUrl !== 'string' || openaiImageUrl.length === 0) {\n  return {\n    json: {\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote: 'OpenAI image generation failed: missing image URL in response',\n    },\n  };\n}\nreturn {\n  json: {\n    ...originalPost,\n    postId: originalPost.id,\n    openaiImageUrl,\n    cost: 0.04,\n    route: 'continue',\n  },\n};"
+        "jsCode": "const originalPost = $('Evaluate Daily Budget').item.json;\nconst source = $input.item.json;\nconst statusCode = Number(source.statusCode ?? 0);\nconst errorDetails = source.body?.error ?? source.error ?? null;\nconst errorMessage = typeof errorDetails?.message === 'string'\n  ? errorDetails.message\n  : typeof source.message === 'string'\n    ? source.message\n    : 'OpenAI image generation failed';\nif (statusCode === 429) {\n  console.warn(`OpenAI rate limit reached, stopping workflow | postId=${originalPost.id}`);\n  return [];\n}\nif (source.error || statusCode >= 400) {\n  const isPolicyRejection = statusCode === 400 && /policy|safety/i.test(errorMessage);\n  const notePrefix = isPolicyRejection\n    ? 'OpenAI content policy rejection'\n    : 'OpenAI image generation failed';\n  const systemNote = `${notePrefix}: ${errorMessage}`.slice(0, 2000);\n  if (isPolicyRejection) {\n    console.warn(`OpenAI policy rejection for post ${originalPost.id}: ${errorMessage}`);\n  } else {\n    console.error(`OpenAI image generation failed for post ${originalPost.id}: ${errorMessage}`);\n  }\n  return {\n    json: {\n      ...originalPost,\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote,\n    },\n  };\n}\nconst imageBase64 = typeof source.data?.[0]?.b64_json === 'string'\n  ? source.data[0].b64_json.trim()\n  : '';\nif (!imageBase64) {\n  return {\n    json: {\n      ...originalPost,\n      postId: originalPost.id,\n      route: 'skip',\n      systemNote: 'OpenAI image generation failed: missing base64 image data in response',\n    },\n  };\n}\nreturn {\n  json: {\n    ...originalPost,\n    postId: originalPost.id,\n    imageBase64,\n    imageMimeType: 'image/png',\n    cost: 0.034,\n    route: 'continue',\n  },\n};"
       }
     },
     {
@@ -236,7 +236,7 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const source = $input.item.json;\nconsole.log(`Skipped image generation | postId=${source.id ?? source.postId ?? 'unknown'} | note=${source.systemNote ?? 'n/a'}`);\nreturn { json: source };"
+        "jsCode": "const source = $('Handle Generation Result').item.json;\nconsole.log(`Skipped image generation | postId=${source.id ?? source.postId ?? 'unknown'} | note=${source.systemNote ?? 'n/a'}`);\nreturn { json: source };"
       }
     },
     {
@@ -410,7 +410,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { provider: 'openai', model: 'dall-e-3', operation: 'image', costUsd: $('Handle Generation Result').item.json.cost, postId: $('Handle Generation Result').item.json.postId } }}",
+        "jsonBody": "={{ { provider: 'openai', model: 'gpt-image-1.5', operation: 'image', costUsd: $('Handle Generation Result').item.json.cost, postId: $('Handle Generation Result').item.json.postId } }}",
         "options": {}
       },
       "onError": "continueErrorOutput"
@@ -426,7 +426,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Handle Generation Result').item.json.postId }}/images",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Handle Generation Result').item.json.postId }}/images/generated",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -446,7 +446,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { url: $('Upload Image to NestJS').item.json.imageUrl, promptUsed: $('Handle Generation Result').item.json.imagePrompt, source: 'generated' } }}",
+        "jsonBody": "={{ { base64Data: $('Handle Generation Result').item.json.imageBase64, mimeType: $('Handle Generation Result').item.json.imageMimeType, promptUsed: $('Handle Generation Result').item.json.imagePrompt } }}",
         "options": {}
       },
       "onError": "continueErrorOutput"
@@ -462,7 +462,22 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst imageUrl = $('Upload Image to NestJS').item.json.imageUrl;\nconsole.log(`Generated image | postId=${generated.postId} | imageUrl=${imageUrl} | costUsd=${generated.cost.toFixed(2)}`);\nreturn { json: $input.item.json };"
+        "jsCode": "const generated = $('Handle Generation Result').item.json;\nconst image = $input.item.json;\nconst imageUrl = image?.url ?? image?.imageUrl ?? 'n/a';\nconsole.log(`Generated image | postId=${generated.postId} | imageUrl=${imageUrl} | costUsd=${generated.cost.toFixed(3)}`);\nreturn { json: { ...generated, imageUrl } };"
+      }
+    },
+    {
+      "id": "65356586-3762-498c-9d7b-c8740dc0b35f",
+      "name": "Route Execution Tail",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3760,
+        360
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.triggerSource === 'webhook' ? 0 : 1 }}"
       }
     },
     {
@@ -669,7 +684,46 @@
       ],
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const source = $input.item.json?.body ?? $input.item.json;\nconst postIdRaw = source.postId ?? source.id;\nconst postId = Number(postIdRaw);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Invalid postId for image regeneration: ${postIdRaw}`);\n}\nlet imagePrompt = typeof source.imagePrompt === 'string' ? source.imagePrompt.trim() : '';\nif (!imagePrompt) {\n  const apiUrl = String($env.NESTJS_API_URL || '').replace(/\\/$/, '');\n  const res = await fetch(`${apiUrl}/api/internal/posts/${postId}/active-version`, {\n    headers: { 'x-internal-key': String($env.INTERNAL_API_KEY || '') },\n  });\n  if (!res.ok) {\n    throw new Error(`Missing imagePrompt for post ${postId} and could not fetch active version (HTTP ${res.status})`);\n  }\n  const version = await res.json();\n  imagePrompt = typeof version?.imagePrompt === 'string' ? version.imagePrompt.trim() : '';\n  if (!imagePrompt) {\n    throw new Error(`Missing imagePrompt for post ${postId}: active version has no imagePrompt`);\n  }\n}\nreturn {\n  json: {\n    ...source,\n    id: postId,\n    postId,\n    imagePrompt,\n    route: 'continue',\n    triggerSource: 'webhook',\n  },\n};"
+        "jsCode": "const source = $input.item.json?.body ?? $input.item.json;\nconst postIdRaw = source.postId ?? source.id;\nconst postId = Number(postIdRaw);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Invalid postId for image regeneration: ${postIdRaw}`);\n}\nreturn {\n  json: {\n    ...source,\n    id: postId,\n    postId,\n    imagePrompt: typeof source.imagePrompt === 'string' ? source.imagePrompt.trim() : '',\n    route: 'continue',\n    triggerSource: 'webhook',\n  },\n};"
+      }
+    },
+    {
+      "id": "3d07b919-61f4-4dd1-b409-a70809fc9014",
+      "name": "Fetch Active Version For Webhook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        520
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}/active-version",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY || $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c4ac36a9-b50e-4d13-97b0-35fc2fc3f111",
+      "name": "Resolve Webhook Image Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const request = $('Prepare Webhook Image Request').item.json;\nconst version = $input.item.json;\nconst imagePrompt = typeof request.imagePrompt === 'string' && request.imagePrompt.trim() !== ''\n  ? request.imagePrompt.trim()\n  : typeof version?.imagePrompt === 'string'\n    ? version.imagePrompt.trim()\n    : '';\nif (!imagePrompt) {\n  throw new Error(`Missing imagePrompt for post ${request.postId}: active version has no imagePrompt`);\n}\nreturn {\n  json: {\n    ...request,\n    imagePrompt,\n  },\n};"
       }
     },
     {
@@ -820,7 +874,7 @@
         ],
         [
           {
-            "node": "Download OpenAI Image",
+            "node": "Record API Usage",
             "type": "main",
             "index": 0
           }
@@ -849,7 +903,7 @@
       "main": [
         [
           {
-            "node": "Split In Batches",
+            "node": "Route Execution Tail",
             "type": "main",
             "index": 0
           }
@@ -1033,6 +1087,18 @@
       "main": [
         [
           {
+            "node": "Route Execution Tail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Execution Tail": {
+      "main": [
+        [],
+        [
+          {
             "node": "Split In Batches",
             "type": "main",
             "index": 0
@@ -1102,7 +1168,36 @@
       "main": [
         [
           {
-            "node": "Prepare Image Generation Input",
+            "node": "Fetch Active Version For Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Active Version For Webhook": {
+      "main": [
+        [
+          {
+            "node": "Resolve Webhook Image Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolve Webhook Image Prompt": {
+      "main": [
+        [
+          {
+            "node": "Check Daily Budget",
             "type": "main",
             "index": 0
           }
@@ -1124,13 +1219,7 @@
     "Fail Run": {
       "main": [
         [],
-        [
-          {
-            "node": "Notify HTTP Error",
-            "type": "main",
-            "index": 0
-          }
-        ]
+        []
       ]
     },
     "Pause Run": {

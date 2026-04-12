@@ -4,7 +4,7 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { raw } from 'express';
+import { json, raw, urlencoded } from 'express';
 import { AppModule } from './app.module';
 import { GlobalExceptionFilter } from './common/filters/global-exception.filter';
 import { LoggingInterceptor } from './common/interceptors/logging.interceptor';
@@ -14,7 +14,9 @@ import type { AppConfig } from './config/app.config';
 
 async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+  });
 
   app.setGlobalPrefix('api');
   app.useGlobalPipes(globalValidationPipe);
@@ -37,6 +39,17 @@ async function bootstrap(): Promise<void> {
     raw({
       limit: '10mb',
       type: ['image/png', 'image/jpeg'],
+    }),
+  );
+  app.use(
+    json({
+      limit: '12mb',
+    }),
+  );
+  app.use(
+    urlencoded({
+      extended: true,
+      limit: '12mb',
     }),
   );
 

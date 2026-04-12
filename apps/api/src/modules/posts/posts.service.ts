@@ -17,6 +17,7 @@ import { PostFiltersDto } from './dto/post-filters.dto';
 import { PostStatsDto } from './dto/post-stats.dto';
 import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
 import { RejectPostDto } from './dto/reject-post.dto';
+import { UploadGeneratedImageDto } from './dto/upload-generated-image.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
 import {
@@ -25,6 +26,7 @@ import {
 } from './dto/update-internal-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
+import type { PostImageEntity } from './entities/post-image.entity';
 import { ActivePostVersionNotFoundException } from './exceptions/active-post-version-not-found.exception';
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
 import { InvalidPostStatusException } from './exceptions/invalid-post-status.exception';
@@ -298,6 +300,27 @@ export class PostsService {
     this.logger.log(`Stored generated image for post ${post.id} at ${imageUrl}`);
 
     return { imageUrl, storagePath: filePath };
+  }
+
+  async uploadGeneratedImage(
+    id: number,
+    dto: UploadGeneratedImageDto,
+  ): Promise<PostImageEntity> {
+    const normalizedBase64 = dto.base64Data.trim();
+    const imageBuffer = Buffer.from(normalizedBase64, 'base64');
+
+    if (normalizedBase64 === '' || imageBuffer.length === 0) {
+      throw new InvalidPostImageException('Generated image payload must not be empty');
+    }
+
+    const uploadResult = await this.uploadImage(id, imageBuffer, dto.mimeType);
+
+    return this.postImagesService.createGeneratedImage(
+      id,
+      uploadResult.imageUrl,
+      dto.promptUsed?.trim() || null,
+      uploadResult.storagePath,
+    );
   }
 
   async triggerRegeneration(
