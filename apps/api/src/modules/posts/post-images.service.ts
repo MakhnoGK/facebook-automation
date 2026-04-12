@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { PostStatus } from '@facebook-automation/shared';
 import { DataSource } from 'typeorm';
 import { CreatePostImageDto } from './dto/create-post-image.dto';
 import { PostImageEntity, PostImageSource } from './entities/post-image.entity';
@@ -33,7 +34,21 @@ export class PostImagesService {
         isActive: true,
       });
 
-      return imagesRepository.save(image);
+      const savedImage = await imagesRepository.save(image);
+
+      if (dto.source === PostImageSource.GENERATED) {
+        await manager.query(
+          `UPDATE "posts"
+           SET "status" = $1,
+               "system_note" = NULL,
+               "updated_at" = NOW()
+           WHERE "id" = $2
+             AND "status" = $3`,
+          [PostStatus.SCORED, postId, PostStatus.GENERATED],
+        );
+      }
+
+      return savedImage;
     });
   }
 

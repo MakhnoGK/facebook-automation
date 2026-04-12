@@ -68,7 +68,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No generated posts found for image generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body)\n  ? body\n  : Array.isArray(body?.data)\n    ? body.data\n    : Array.isArray(body?.posts)\n      ? body.posts\n      : [];\nif (posts.length === 0) {\n  console.log('No generated posts found for image generation.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
       }
     },
     {

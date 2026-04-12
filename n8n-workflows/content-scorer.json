@@ -68,7 +68,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body) ? body : Array.isArray(body?.posts) ? body.posts : [];\nif (posts.length === 0) {\n  console.log('No scored posts found for content scoring.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
+        "jsCode": "const items = $input.all();\nconst payload = items[0]?.json;\nconst body = payload?.body;\nconst posts = Array.isArray(body)\n  ? body\n  : Array.isArray(body?.data)\n    ? body.data\n    : Array.isArray(body?.posts)\n      ? body.posts\n      : [];\nif (posts.length === 0) {\n  console.log('No scored posts found for content scoring.');\n  return [];\n}\nreturn posts.map((post) => ({ json: post }));"
       }
     },
     {
@@ -280,12 +280,48 @@
       }
     },
     {
+      "id": "4ab3ec3f-0ba4-45b3-9f10-632b46f98b0e",
+      "name": "Set Pending Review",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        420
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Scorer Response').item.json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'pending_review' } }}",
+        "options": {}
+      }
+    },
+    {
       "id": "60cb0bd1-081d-435a-9b77-049763b83171",
       "name": "Log Result",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2660,
+        2880,
         420
       ],
       "parameters": {
@@ -646,6 +682,34 @@
       ]
     },
     "Update Post Score": {
+      "main": [
+        [
+          {
+            "node": "Set Pending Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Pending Review",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fail Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Pending Review": {
       "main": [
         [
           {
