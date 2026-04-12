@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TableCell, TableRow } from '@/components/ui/table';
@@ -54,7 +55,7 @@ function isCancellable(status: WorkflowRunStatus): boolean {
 }
 
 export function WorkflowRunRow({ run, onClick }: WorkflowRunRowProps) {
-  function handleCancelClick(event: React.MouseEvent<HTMLButtonElement>) {
+  function handleCancelClick(event: MouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     onClick();
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { CopyIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -115,7 +115,7 @@ function isResumable(status: WorkflowRunStatus): boolean {
 
 interface DetailFieldProps {
   label: string;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 function DetailField({ label, children }: DetailFieldProps) {
@@ -295,7 +295,7 @@ function WorkflowDetailContent({ run }: WorkflowDetailContentProps) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <DetailField label="Run ID">
           <code className="break-all text-xs">{run.runId}</code>
         </DetailField>
@@ -307,14 +307,14 @@ function WorkflowDetailContent({ run }: WorkflowDetailContentProps) {
         </DetailField>
         <DetailField label="Started">{formatTimestamp(run.startedAt)}</DetailField>
         <DetailField label="Finished">{formatTimestamp(run.finishedAt)}</DetailField>
-        {run.cancelReason ? (
-          <DetailField label="Cancel reason">{run.cancelReason}</DetailField>
-        ) : null}
-        {run.resumeToken ? (
-          <DetailField label="Stored resume token">
+        <DetailField label="Cancel reason">{run.cancelReason ?? '—'}</DetailField>
+        <DetailField label="Resume token">
+          {run.resumeToken ? (
             <code className="break-all text-xs">{run.resumeToken}</code>
-          </DetailField>
-        ) : null}
+          ) : (
+            '—'
+          )}
+        </DetailField>
       </div>
 
       {showCancelButton || showResumeButton ? (

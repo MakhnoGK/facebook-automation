@@ -16,20 +16,22 @@ async function bootstrap(): Promise<void> {
   const logger = new Logger('Bootstrap');
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  app.setGlobalPrefix('api');
   app.useGlobalPipes(globalValidationPipe);
   app.useGlobalFilters(new GlobalExceptionFilter());
   app.useGlobalInterceptors(new LoggingInterceptor());
-
-  app.setGlobalPrefix('api');
   app.enableCors();
+
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Facebook Automation API')
     .setDescription('Admin and internal API for Facebook page automation')
     .setVersion('1.0')
     .addBearerAuth()
     .build();
+
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('api/docs', app, swaggerDocument);
+
   app.use(
     '/api/posts/:id/upload-image',
     raw({
@@ -37,6 +39,7 @@ async function bootstrap(): Promise<void> {
       type: ['image/png', 'image/jpeg'],
     }),
   );
+
   app.useStaticAssets(resolveUploadsRoot(), {
     prefix: '/uploads',
   });
@@ -50,10 +53,10 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((err: unknown) => {
-  const logger = new Logger('Bootstrap');
-  logger.error(
+  new Logger('Bootstrap').error(
     'Fatal error during bootstrap',
     err instanceof Error ? err.stack : String(err),
   );
+
   process.exit(1);
 });
