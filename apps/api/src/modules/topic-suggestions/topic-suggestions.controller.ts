@@ -6,11 +6,14 @@ import {
   HttpCode,
   HttpStatus,
   InternalServerErrorException,
+  Param,
+  ParseUUIDPipe,
   Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBearerAuth,
   ApiHeader,
   ApiOperation,
   ApiResponse,
@@ -19,6 +22,11 @@ import {
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
 import { ExpireStaleSuggestionsResponseDto } from './dto/expire-stale-suggestions-response.dto';
+import { ApproveSuggestionDto } from './dto/approve-suggestion.dto';
+import {
+  BulkRejectSuggestionsDto,
+  BulkRejectSuggestionsResponseDto,
+} from './dto/bulk-reject-suggestions.dto';
 import {
   TopicReviewApiError,
   TopicReviewConfigError,
@@ -26,8 +34,10 @@ import {
 } from './errors';
 import { FindTopicSuggestionsResponseDto } from './dto/find-topic-suggestions-response.dto';
 import { ListSuggestionsDto } from './dto/list-suggestions.dto';
+import { RejectSuggestionDto } from './dto/reject-suggestion.dto';
 import { RunReviewDto } from './dto/run-review.dto';
 import { RunReviewResultDto } from './dto/run-review-result.dto';
+import { TopicSuggestion } from './entities/topic-suggestion.entity';
 import type { RunReviewResult } from './topic-suggestions.service';
 import { TopicSuggestionsService } from './topic-suggestions.service';
 
@@ -99,11 +109,7 @@ export class InternalTopicSuggestionsController {
 }
 
 @ApiTags('topic-suggestions')
-@ApiHeader({
-  name: 'x-api-key',
-  required: true,
-  description: 'Admin API key',
-})
+@ApiBearerAuth()
 @Controller('topic-suggestions')
 @UseGuards(ApiKeyGuard)
 export class TopicSuggestionsController {
@@ -124,6 +130,8 @@ export class TopicSuggestionsController {
       example: {
         items: [],
         total: 0,
+        page: 1,
+        pageSize: 20,
       },
     },
   })
@@ -131,6 +139,106 @@ export class TopicSuggestionsController {
     @Query() filters: ListSuggestionsDto,
   ): Promise<FindTopicSuggestionsResponseDto> {
     return this.topicSuggestionsService.findAll(filters);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Get a topic suggestion by id' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Topic suggestion returned successfully',
+    type: TopicSuggestion,
+    schema: {
+      example: {
+        id: '9d8adf20-c3d8-4038-ad40-45fe4b58d5cd',
+        categoryId: 'cf0dca96-9b93-4735-b68c-dd0e4ce58567',
+        category: {
+          id: 'cf0dca96-9b93-4735-b68c-dd0e4ce58567',
+          slug: 'physics',
+          nameUk: 'Фізика',
+        },
+        titleUk: 'Новий прорив у квантовій телепортації',
+        summaryUk: 'AI відібрав тему через сильний науковий інтерес і доступні джерела.',
+        sources: [
+          {
+            url: 'https://example.com/article',
+            title: 'Nature coverage',
+            publishedAt: '2026-04-19T06:15:00.000Z',
+          },
+        ],
+        aiReasoning: 'Strong public-interest science topic with clear practical context.',
+        status: 'pending_approval',
+        rejectionReason: null,
+        rejectedBy: null,
+        rejectedAt: null,
+        approvedBy: null,
+        approvedAt: null,
+        generatedPostId: null,
+        expiresAt: '2026-04-21T08:00:00.000Z',
+        createdAt: '2026-04-19T08:00:00.000Z',
+        updatedAt: '2026-04-19T08:00:00.000Z',
+      },
+    },
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Topic suggestion was not found',
+  })
+  async findOne(
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.findOne(id);
+  }
+
+  @Post('bulk-reject')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reject multiple pending topic suggestions' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Bulk rejection completed',
+    type: BulkRejectSuggestionsResponseDto,
+  })
+  async bulkReject(
+    @Body() dto: BulkRejectSuggestionsDto,
+  ): Promise<BulkRejectSuggestionsResponseDto> {
+    return this.topicSuggestionsService.bulkReject(dto.ids, ADMIN_ACTOR, dto.reason);
+  }
+
+  @Post(':id/approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Approve a pending topic suggestion' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Topic suggestion approved successfully',
+    type: TopicSuggestion,
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Suggestion must be pending and not expired to approve',
+  })
+  async approve(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() _dto: ApproveSuggestionDto,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.approve(id, ADMIN_ACTOR);
+  }
+
+  @Post(':id/reject')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reject a pending topic suggestion' })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Topic suggestion rejected successfully',
+    type: TopicSuggestion,
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Suggestion must be pending to reject',
+  })
+  async reject(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: RejectSuggestionDto,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.reject(id, ADMIN_ACTOR, dto.reason);
   }
 
   @Post('expire-stale')
@@ -154,3 +262,5 @@ export class TopicSuggestionsController {
     return this.topicSuggestionsService.expireStaleSuggestions();
   }
 }
+
+const ADMIN_ACTOR = 'admin';

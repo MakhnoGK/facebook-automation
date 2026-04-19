@@ -67,6 +67,15 @@ export class TopicSuggestion {
   @Column({ name: 'rejected_by', type: 'varchar', length: 100, nullable: true })
   rejectedBy: string | null = null;
 
+  @Column({ name: 'rejected_at', type: 'timestamptz', nullable: true })
+  rejectedAt: Date | null = null;
+
+  @Column({ name: 'approved_by', type: 'varchar', length: 100, nullable: true })
+  approvedBy: string | null = null;
+
+  @Column({ name: 'approved_at', type: 'timestamptz', nullable: true })
+  approvedAt: Date | null = null;
+
   @Column({ name: 'generated_post_id', type: 'int', nullable: true })
   generatedPostId: number | null = null;
 

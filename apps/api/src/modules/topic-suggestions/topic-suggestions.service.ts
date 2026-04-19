@@ -1,14 +1,19 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, QueryFailedError } from 'typeorm';
+import { DataSource, In, QueryFailedError } from 'typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
 import { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
 import { ExpireStaleSuggestionsResponseDto } from './dto/expire-stale-suggestions-response.dto';
+import {
+  BulkRejectSuggestionSkipDto,
+  BulkRejectSuggestionsResponseDto,
+} from './dto/bulk-reject-suggestions.dto';
 import { ListSuggestionsDto } from './dto/list-suggestions.dto';
 import { TopicSuggestion, TopicSuggestionStatus } from './entities/topic-suggestion.entity';
 import type {
@@ -160,8 +165,169 @@ export class TopicSuggestionsService {
 
   async findAll(
     filters: ListSuggestionsDto,
-  ): Promise<{ items: TopicSuggestion[]; total: number }> {
+  ): Promise<{
+    items: TopicSuggestion[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
     return this.topicSuggestionsRepository.findAll(filters);
+  }
+
+  async approve(id: string, actor: string): Promise<TopicSuggestion> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestion = await repository.findOne({
+        where: { id },
+        relations: {
+          category: true,
+        },
+      });
+
+      if (!suggestion) {
+        throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
+      }
+
+      this.ensurePendingStatus(suggestion, 'approve');
+
+      if (suggestion.expiresAt <= new Date()) {
+        throw new ConflictException('Suggestion has already expired');
+      }
+
+      suggestion.status = TopicSuggestionStatus.APPROVED;
+      suggestion.approvedAt = new Date();
+      suggestion.approvedBy = actor;
+
+      const savedSuggestion = await repository.save(suggestion);
+
+      await queryRunner.commitTransaction();
+
+      return savedSuggestion;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async reject(
+    id: string,
+    actor: string,
+    reason?: string,
+  ): Promise<TopicSuggestion> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestion = await repository.findOne({
+        where: { id },
+        relations: {
+          category: true,
+        },
+      });
+
+      if (!suggestion) {
+        throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
+      }
+
+      this.ensurePendingStatus(suggestion, 'reject');
+
+      suggestion.status = TopicSuggestionStatus.REJECTED;
+      suggestion.rejectionReason = reason ?? null;
+      suggestion.rejectedBy = actor;
+      suggestion.rejectedAt = new Date();
+
+      const savedSuggestion = await repository.save(suggestion);
+
+      await queryRunner.commitTransaction();
+
+      return savedSuggestion;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  async bulkReject(
+    ids: string[],
+    actor: string,
+    reason?: string,
+  ): Promise<BulkRejectSuggestionsResponseDto> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestions = await repository.find({
+        where: {
+          id: In(ids),
+        },
+        relations: {
+          category: true,
+        },
+      });
+      const suggestionsById = new Map(
+        suggestions.map((suggestion) => [suggestion.id, suggestion]),
+      );
+      const skipped: BulkRejectSuggestionSkipDto[] = [];
+      const toReject: TopicSuggestion[] = [];
+      const rejectedAt = new Date();
+
+      for (const id of ids) {
+        const suggestion = suggestionsById.get(id);
+
+        if (!suggestion) {
+          skipped.push({
+            id,
+            reason: 'Suggestion was not found',
+          });
+          continue;
+        }
+
+        if (suggestion.status !== TopicSuggestionStatus.PENDING_APPROVAL) {
+          skipped.push({
+            id,
+            reason: `Suggestion must be in pending_approval to reject (current: ${suggestion.status})`,
+          });
+          continue;
+        }
+
+        suggestion.status = TopicSuggestionStatus.REJECTED;
+        suggestion.rejectionReason = reason ?? null;
+        suggestion.rejectedBy = actor;
+        suggestion.rejectedAt = rejectedAt;
+        toReject.push(suggestion);
+      }
+
+      if (toReject.length > 0) {
+        await repository.save(toReject);
+      }
+
+      await queryRunner.commitTransaction();
+
+      return {
+        rejectedCount: toReject.length,
+        skipped,
+      };
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
   }
 
   async expireStaleSuggestions(): Promise<ExpireStaleSuggestionsResponseDto> {
@@ -171,6 +337,7 @@ export class TopicSuggestionsService {
       .set({
         status: TopicSuggestionStatus.EXPIRED,
         rejectedBy: 'system',
+        rejectedAt: () => 'NOW()',
         rejectionReason: 'Auto-expired after TTL',
         updatedAt: () => 'NOW()',
       })
@@ -207,6 +374,17 @@ export class TopicSuggestionsService {
       expiresAt,
       workflowRunId: workflowRunId ?? null,
     };
+  }
+
+  private ensurePendingStatus(
+    suggestion: TopicSuggestion,
+    action: 'approve' | 'reject',
+  ): void {
+    if (suggestion.status !== TopicSuggestionStatus.PENDING_APPROVAL) {
+      throw new ConflictException(
+        `Suggestion must be in pending_approval to ${action}`,
+      );
+    }
   }
 }
 

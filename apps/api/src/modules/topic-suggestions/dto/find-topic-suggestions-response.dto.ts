@@ -7,4 +7,10 @@ export class FindTopicSuggestionsResponseDto {
 
   @ApiProperty()
   total!: number;
+
+  @ApiProperty()
+  page!: number;
+
+  @ApiProperty()
+  pageSize!: number;
 }

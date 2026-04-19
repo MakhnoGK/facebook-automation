@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { PostStatus } from '@facebook-automation/shared';
 import { PostEntity } from '../posts/entities/post.entity';
 import { ListSuggestionsDto } from './dto/list-suggestions.dto';
@@ -34,15 +34,23 @@ export class TopicSuggestionsRepository {
 
   async findAll(
     filters: ListSuggestionsDto,
-  ): Promise<{ items: TopicSuggestion[]; total: number }> {
+  ): Promise<{
+    items: TopicSuggestion[];
+    total: number;
+    page: number;
+    pageSize: number;
+  }> {
     const page = filters.page ?? 1;
-    const limit = filters.limit ?? 20;
+    const pageSize = filters.pageSize ?? 20;
+    const statuses = filters.status ?? [];
+    const sortByColumn = filters.sortBy === 'expiresAt' ? 'expiresAt' : 'createdAt';
+    const sortOrder = filters.sortOrder?.toUpperCase() === 'ASC' ? 'ASC' : 'DESC';
     const query = this.topicSuggestionRepository
       .createQueryBuilder('topicSuggestion')
       .leftJoinAndSelect('topicSuggestion.category', 'category')
-      .orderBy('topicSuggestion.created_at', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit);
+      .orderBy(`topicSuggestion.${sortByColumn}`, sortOrder)
+      .skip((page - 1) * pageSize)
+      .take(pageSize);
 
     if (filters.categoryId !== undefined) {
       query.andWhere('topicSuggestion.category_id = :categoryId', {
@@ -50,10 +58,19 @@ export class TopicSuggestionsRepository {
       });
     }
 
-    if (filters.status !== undefined) {
-      query.andWhere('topicSuggestion.status = :status', {
-        status: filters.status,
+    if (statuses.length > 0) {
+      query.andWhere('topicSuggestion.status IN (:...statuses)', {
+        statuses,
       });
+    }
+
+    if (filters.search !== undefined && filters.search.trim() !== '') {
+      query.andWhere(
+        `topicSuggestion.title_uk ILIKE :search ESCAPE '\\'`,
+        {
+          search: `%${escapeLikePattern(filters.search.trim())}%`,
+        },
+      );
     }
 
     const [items, total] = await query.getManyAndCount();
@@ -61,7 +78,24 @@ export class TopicSuggestionsRepository {
     return {
       items,
       total,
+      page,
+      pageSize,
     };
+  }
+
+  async findByIds(ids: string[]): Promise<TopicSuggestion[]> {
+    if (ids.length === 0) {
+      return [];
+    }
+
+    return this.topicSuggestionRepository.find({
+      where: {
+        id: In(ids),
+      },
+      relations: {
+        category: true,
+      },
+    });
   }
 
   async findRecentTitles(days: number): Promise<string[]> {
@@ -94,4 +128,11 @@ export class TopicSuggestionsRepository {
 
     return [...uniqueTitles];
   }
+}
+
+function escapeLikePattern(value: string): string {
+  return value
+    .replace(/\\/gu, '\\\\')
+    .replace(/%/gu, '\\%')
+    .replace(/_/gu, '\\_');
 }

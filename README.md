@@ -7,6 +7,7 @@ A self-hosted automation system for a tech/science Facebook page.
 ## AI Topic Review
 
 - Pending topic suggestions now auto-expire hourly in the API when `expires_at` is in the past. Disable it with `TOPIC_REVIEW_CRON_ENABLED=false` if needed.
+- The admin suggestions queue is available at `/topics/queue`, including approve/reject actions. Approve currently only updates suggestion status and metadata; content generation will be wired in PR #6.
 - The admin UI for topic categories is available at `/topics/categories`.
 
 ### n8n workflow: `topic-reviewer`

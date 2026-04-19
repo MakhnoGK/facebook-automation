@@ -1,10 +1,15 @@
-import { Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
-import { QueryFailedError } from 'typeorm';
+import { In, QueryFailedError } from 'typeorm';
 import type { DataSource } from 'typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
 import type { TopicCategory } from '../topic-categories/entities/topic-category.entity';
 import type { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
+import type { ListSuggestionsDto } from './dto/list-suggestions.dto';
 import {
   TopicSuggestion,
   TopicSuggestionStatus,
@@ -27,7 +32,12 @@ type TopicCategoriesRepositoryMock = {
 type TopicSuggestionsRepositoryMock = {
   findById: jest.Mock<Promise<TopicSuggestion | null>, [string]>;
   findAll: jest.Mock<
-    Promise<{ items: TopicSuggestion[]; total: number }>,
+    Promise<{
+      items: TopicSuggestion[];
+      total: number;
+      page: number;
+      pageSize: number;
+    }>,
     [unknown]
   >;
   findRecentTitles: jest.Mock<Promise<string[]>, [number]>;
@@ -38,8 +48,29 @@ type TopicReviewerMock = {
 };
 
 type TopicSuggestionPersistenceRepositoryMock = {
+  findOne: jest.Mock<
+    Promise<TopicSuggestion | null>,
+    [
+      {
+        where: { id: string };
+        relations: { category: true };
+      },
+    ]
+  >;
+  find: jest.Mock<
+    Promise<TopicSuggestion[]>,
+    [
+      {
+        where: { id: ReturnType<typeof In> };
+        relations: { category: true };
+      },
+    ]
+  >;
   create: jest.Mock<TopicSuggestion, [Partial<TopicSuggestion>]>;
-  save: jest.Mock<Promise<TopicSuggestion>, [TopicSuggestion]>;
+  save: jest.Mock<
+    Promise<TopicSuggestion | TopicSuggestion[]>,
+    [TopicSuggestion | TopicSuggestion[]]
+  >;
 };
 
 type QueryRunnerMock = {
@@ -95,6 +126,9 @@ const buildTopicSuggestion = (
   status: TopicSuggestionStatus.PENDING_APPROVAL,
   rejectionReason: null,
   rejectedBy: null,
+  rejectedAt: null,
+  approvedBy: null,
+  approvedAt: null,
   generatedPostId: null,
   generatedPost: null,
   embedding: null,
@@ -161,10 +195,15 @@ describe('TopicSuggestionsService', () => {
       reviewTopics: jest.fn(),
     };
     topicSuggestionPersistenceRepository = {
+      findOne: jest.fn(),
+      find: jest.fn(),
       create: jest.fn((payload: Partial<TopicSuggestion>) =>
         buildTopicSuggestion(payload),
       ),
-      save: jest.fn((suggestion: TopicSuggestion) => Promise.resolve(suggestion)),
+      save: jest.fn(
+        (suggestion: TopicSuggestion | TopicSuggestion[]) =>
+          Promise.resolve(suggestion),
+      ),
     };
     queryRunner = {
       connect: jest.fn(() => Promise.resolve()),
@@ -375,6 +414,7 @@ describe('TopicSuggestionsService', () => {
     expect(expireSuggestionsQueryBuilder.set).toHaveBeenCalledWith({
       status: TopicSuggestionStatus.EXPIRED,
       rejectedBy: 'system',
+      rejectedAt: expect.any(Function),
       rejectionReason: 'Auto-expired after TTL',
       updatedAt: expect.any(Function),
     });
@@ -412,5 +452,169 @@ describe('TopicSuggestionsService', () => {
       'No stale topic suggestions to expire',
     );
     expect(loggerLogSpy).not.toHaveBeenCalled();
+  });
+
+  it('approves a pending suggestion and records approval metadata', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-19T09:30:00.000Z'));
+    const suggestion = buildTopicSuggestion();
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(suggestion);
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (savedSuggestion) => Promise.resolve(savedSuggestion),
+    );
+
+    const result = await service.approve(suggestion.id, 'admin');
+
+    expect(result.status).toBe(TopicSuggestionStatus.APPROVED);
+    expect(result.approvedBy).toBe('admin');
+    expect(result.approvedAt).toEqual(new Date('2026-04-19T09:30:00.000Z'));
+    expect(queryRunner.commitTransaction).toHaveBeenCalled();
+  });
+
+  it('throws ConflictException when approving a non-pending suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({ status: TopicSuggestionStatus.REJECTED }),
+    );
+
+    await expect(service.approve('suggestion-id', 'admin')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
+
+  it('throws ConflictException when approving an expired suggestion by ttl', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-19T09:30:00.000Z'));
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        expiresAt: new Date('2026-04-19T08:00:00.000Z'),
+      }),
+    );
+
+    await expect(service.approve('suggestion-id', 'admin')).rejects.toEqual(
+      expect.objectContaining({
+        message: 'Suggestion has already expired',
+      }),
+    );
+  });
+
+  it('throws NotFoundException when approving a missing suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(null);
+
+    await expect(service.approve('missing-id', 'admin')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('rejects a pending suggestion with a reason', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-04-19T09:30:00.000Z'));
+    const suggestion = buildTopicSuggestion();
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(suggestion);
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (savedSuggestion) => Promise.resolve(savedSuggestion),
+    );
+
+    const result = await service.reject(suggestion.id, 'admin', 'Не підходить');
+
+    expect(result.status).toBe(TopicSuggestionStatus.REJECTED);
+    expect(result.rejectionReason).toBe('Не підходить');
+    expect(result.rejectedBy).toBe('admin');
+    expect(result.rejectedAt).toEqual(new Date('2026-04-19T09:30:00.000Z'));
+  });
+
+  it('rejects a pending suggestion without a reason', async () => {
+    const suggestion = buildTopicSuggestion();
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(suggestion);
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (savedSuggestion) => Promise.resolve(savedSuggestion),
+    );
+
+    const result = await service.reject(suggestion.id, 'admin');
+
+    expect(result.rejectionReason).toBeNull();
+  });
+
+  it('throws ConflictException when rejecting a non-pending suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({ status: TopicSuggestionStatus.APPROVED }),
+    );
+
+    await expect(service.reject('suggestion-id', 'admin')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('passes list filters through and returns pagination metadata', async () => {
+    const pagedResult = {
+      items: [
+        buildTopicSuggestion({ id: 'a', titleUk: 'Космос' }),
+        buildTopicSuggestion({ id: 'b', titleUk: 'Квантова фізика' }),
+      ],
+      total: 2,
+      page: 2,
+      pageSize: 10,
+    };
+    const filters: ListSuggestionsDto = {
+      status: [
+        TopicSuggestionStatus.PENDING_APPROVAL,
+        TopicSuggestionStatus.APPROVED,
+      ],
+      categoryId: 'cf0dca96-9b93-4735-b68c-dd0e4ce58567',
+      search: 'квант',
+      page: 2,
+      pageSize: 10,
+      sortBy: 'expiresAt',
+      sortOrder: 'asc',
+    };
+    topicSuggestionsRepository.findAll.mockResolvedValueOnce(pagedResult);
+
+    const result = await service.findAll(filters);
+
+    expect(topicSuggestionsRepository.findAll).toHaveBeenCalledWith(filters);
+    expect(result).toEqual(pagedResult);
+  });
+
+  it('bulk rejects pending suggestions and reports skipped items', async () => {
+    const firstPending = buildTopicSuggestion({ id: 'pending-1' });
+    const secondPending = buildTopicSuggestion({ id: 'pending-2' });
+    const approvedSuggestion = buildTopicSuggestion({
+      id: 'approved-1',
+      status: TopicSuggestionStatus.APPROVED,
+    });
+    topicSuggestionPersistenceRepository.find.mockResolvedValueOnce([
+      firstPending,
+      secondPending,
+      approvedSuggestion,
+    ]);
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (savedSuggestion) => Promise.resolve(savedSuggestion),
+    );
+
+    const result = await service.bulkReject(
+      ['pending-1', 'approved-1', 'missing-1', 'pending-2'],
+      'admin',
+      'Неактуально',
+    );
+
+    expect(topicSuggestionPersistenceRepository.find).toHaveBeenCalledWith({
+      where: {
+        id: In(['pending-1', 'approved-1', 'missing-1', 'pending-2']),
+      },
+      relations: {
+        category: true,
+      },
+    });
+    expect(result).toEqual({
+      rejectedCount: 2,
+      skipped: [
+        {
+          id: 'approved-1',
+          reason:
+            'Suggestion must be in pending_approval to reject (current: approved)',
+        },
+        {
+          id: 'missing-1',
+          reason: 'Suggestion was not found',
+        },
+      ],
+    });
   });
 });
