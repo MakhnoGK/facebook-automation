@@ -315,6 +315,20 @@
       }
     },
     {
+      "id": "a4f9e1a2-3b4c-4d5e-9f8a-1b2c3d4e5f6a",
+      "name": "Preserve Review Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $('Normalize Category Review').item.json };"
+      }
+    },
+    {
       "id": "598a98ab-8c89-4117-8457-a750e20f0837",
       "name": "Aggregate Review Results",
       "type": "n8n-nodes-base.code",
@@ -325,7 +339,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const runContext = $('Parse Categories Response').first().json;\nlet results = [];\ntry {\n  results = $('Normalize Category Review').all().map((item) => item.json);\n} catch {\n  results = [];\n}\nif (results.length === 0) {\n  const errorMessage = 'No category review results were produced';\n  return [\n    {\n      json: {\n        runId: runContext.runId,\n        finalStatus: 'failed',\n        cancelReason: errorMessage,\n        context: {\n          source: 'topic-reviewer',\n          stage: 'aggregate_results',\n          executionId: String($execution.id),\n          startLogSucceeded: runContext.startLogSucceeded,\n          startLogError: runContext.startLogError,\n          totalCategories: 0,\n          successfulCategories: 0,\n          failedCategories: 0,\n          failedCategorySlugs: [],\n          totalCreated: 0,\n          totalSkipped: 0,\n          totalCost: 0,\n          totalWebSearches: 0,\n        },\n        telegramText: `\ud83d\udd25 topic-reviewer workflow \u0432\u043f\u0430\u0432\\n\\nStage: aggregate_results\\nError: ${errorMessage}\\n\\nWorkflow run ID: ${runContext.workflowRunId ?? 'unknown'}`,\n      },\n    },\n  ];\n}\nlet totalCreated = 0;\nlet totalSkipped = 0;\nlet totalCost = 0;\nlet totalWebSearches = 0;\nlet successfulCategories = 0;\nlet failedCategories = 0;\nconst failedCategorySlugs = [];\nfor (const result of results) {\n  totalCreated += Number(result.createdCount ?? 0);\n  totalSkipped += Number(result.skippedCount ?? 0);\n  totalCost += Number(result.totalCost ?? 0);\n  totalWebSearches += Number(result.totalWebSearches ?? 0);\n  if (result.success) {\n    successfulCategories += 1;\n  } else {\n    failedCategories += 1;\n    failedCategorySlugs.push(result.categorySlug);\n  }\n}\nconst normalizedCost = Number(totalCost.toFixed(6));\nconst appUrlRaw = typeof $env.APP_URL === 'string' ? $env.APP_URL.trim() : '';\nconst appUrl = appUrlRaw ? appUrlRaw.replace(/\\/$/, '') : '';\n// Link to /topics/categories until /topics/queue ships in PR #5.\nconst reviewUrl = appUrl ? `${appUrl}/topics/categories` : '/topics/categories';\nlet finalStatus = 'completed';\nlet cancelReason = null;\nlet telegramText = '';\nif (failedCategories === 0) {\n  telegramText = `\ud83d\udd2c \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e\\n\\n\u0421\u0442\u0432\u043e\u0440\u0435\u043d\u043e \u043f\u0440\u043e\u043f\u043e\u0437\u0438\u0446\u0456\u0439: ${totalCreated} \u0443 ${successfulCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u044f\u0445\\n\u041f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e (\u0434\u0443\u0431\u043b\u0456): ${totalSkipped}\\n\u0412\u0438\u0442\u0440\u0430\u0442\u0438: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\n\u041f\u0435\u0440\u0435\u0433\u043b\u044f\u043d\u044c\u0442\u0435 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0457: ${reviewUrl}`;\n} else if (successfulCategories > 0) {\n  finalStatus = 'partial_failure';\n  const failedList = failedCategorySlugs.map((slug) => `\u2014 ${slug}`).join('\\n');\n  telegramText = `\u26a0\ufe0f \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c: \u0447\u0430\u0441\u0442\u043a\u043e\u0432\u043e \u0443\u0441\u043f\u0456\u0448\u043d\u043e\\n\\n\u2705 \u0423\u0441\u043f\u0456\u0448\u043d\u043e: ${successfulCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439, ${totalCreated} \u0442\u0435\u043c\\n\u274c \u041f\u043e\u043c\u0438\u043b\u043a\u0438: ${failedCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439\\n${failedList}\\n\\n\u0412\u0438\u0442\u0440\u0430\u0442\u0438: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\n\u0414\u0435\u0442\u0430\u043b\u0456 \u0432 \u0436\u0443\u0440\u043d\u0430\u043b\u0456 workflow_operations.`;\n} else {\n  finalStatus = 'failed';\n  cancelReason = `All topic review categories failed: ${failedCategorySlugs.join(', ') || 'unknown'}`.slice(0, 4000);\n  telegramText = `\ud83d\udea8 \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c \u043f\u0440\u043e\u0432\u0430\u043b\u0435\u043d\u043e\\n\\n\u0423\u0441\u0456 ${failedCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043b\u0438\u0441\u044f \u043f\u043e\u043c\u0438\u043b\u043a\u043e\u044e.\\n\u041f\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0434\u043e\u0441\u0442\u0443\u043f \u0434\u043e Anthropic API \u0442\u0430 budget.`;\n}\nreturn [\n  {\n    json: {\n      runId: results[0].runId,\n      finalStatus,\n      cancelReason,\n      context: {\n        source: 'topic-reviewer',\n        executionId: String($execution.id),\n        startLogSucceeded: runContext.startLogSucceeded,\n        startLogError: runContext.startLogError,\n        totalCategories: results.length,\n        successfulCategories,\n        failedCategories,\n        failedCategorySlugs,\n        totalCreated,\n        totalSkipped,\n        totalCost: normalizedCost,\n        totalWebSearches,\n      },\n      telegramText,\n    },\n  },\n];"
+        "jsCode": "const runContext = $('Parse Categories Response').first().json;\nlet results = [];\ntry {\n  results = $input.all().map((item) => item.json).filter((item) => item && typeof item.categoryId === 'string');\n} catch {\n  results = [];\n}\nif (results.length === 0) {\n  const errorMessage = 'No category review results were produced';\n  return [\n    {\n      json: {\n        runId: runContext.runId,\n        finalStatus: 'failed',\n        cancelReason: errorMessage,\n        context: {\n          source: 'topic-reviewer',\n          stage: 'aggregate_results',\n          executionId: String($execution.id),\n          startLogSucceeded: runContext.startLogSucceeded,\n          startLogError: runContext.startLogError,\n          totalCategories: 0,\n          successfulCategories: 0,\n          failedCategories: 0,\n          failedCategorySlugs: [],\n          totalCreated: 0,\n          totalSkipped: 0,\n          totalCost: 0,\n          totalWebSearches: 0,\n        },\n        telegramText: `\ud83d\udd25 topic-reviewer workflow \u0432\u043f\u0430\u0432\\n\\nStage: aggregate_results\\nError: ${errorMessage}\\n\\nWorkflow run ID: ${runContext.workflowRunId ?? 'unknown'}`,\n      },\n    },\n  ];\n}\nlet totalCreated = 0;\nlet totalSkipped = 0;\nlet totalCost = 0;\nlet totalWebSearches = 0;\nlet successfulCategories = 0;\nlet failedCategories = 0;\nconst failedCategorySlugs = [];\nfor (const result of results) {\n  totalCreated += Number(result.createdCount ?? 0);\n  totalSkipped += Number(result.skippedCount ?? 0);\n  totalCost += Number(result.totalCost ?? 0);\n  totalWebSearches += Number(result.totalWebSearches ?? 0);\n  if (result.success) {\n    successfulCategories += 1;\n  } else {\n    failedCategories += 1;\n    failedCategorySlugs.push(result.categorySlug);\n  }\n}\nconst normalizedCost = Number(totalCost.toFixed(6));\nconst appUrlRaw = typeof $env.APP_URL === 'string' ? $env.APP_URL.trim() : '';\nconst appUrl = appUrlRaw ? appUrlRaw.replace(/\\/$/, '') : '';\n// Link to /topics/categories until /topics/queue ships in PR #5.\nconst reviewUrl = appUrl ? `${appUrl}/topics/categories` : '/topics/categories';\nlet finalStatus = 'completed';\nlet cancelReason = null;\nlet telegramText = '';\nif (failedCategories === 0) {\n  telegramText = `\ud83d\udd2c \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043d\u043e\\n\\n\u0421\u0442\u0432\u043e\u0440\u0435\u043d\u043e \u043f\u0440\u043e\u043f\u043e\u0437\u0438\u0446\u0456\u0439: ${totalCreated} \u0443 ${successfulCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u044f\u0445\\n\u041f\u0440\u043e\u043f\u0443\u0449\u0435\u043d\u043e (\u0434\u0443\u0431\u043b\u0456): ${totalSkipped}\\n\u0412\u0438\u0442\u0440\u0430\u0442\u0438: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\n\u041f\u0435\u0440\u0435\u0433\u043b\u044f\u043d\u044c\u0442\u0435 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0457: ${reviewUrl}`;\n} else if (successfulCategories > 0) {\n  finalStatus = 'partial_failure';\n  const failedList = failedCategorySlugs.map((slug) => `\u2014 ${slug}`).join('\\n');\n  telegramText = `\u26a0\ufe0f \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c: \u0447\u0430\u0441\u0442\u043a\u043e\u0432\u043e \u0443\u0441\u043f\u0456\u0448\u043d\u043e\\n\\n\u2705 \u0423\u0441\u043f\u0456\u0448\u043d\u043e: ${successfulCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439, ${totalCreated} \u0442\u0435\u043c\\n\u274c \u041f\u043e\u043c\u0438\u043b\u043a\u0438: ${failedCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439\\n${failedList}\\n\\n\u0412\u0438\u0442\u0440\u0430\u0442\u0438: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\n\u0414\u0435\u0442\u0430\u043b\u0456 \u0432 \u0436\u0443\u0440\u043d\u0430\u043b\u0456 workflow_operations.`;\n} else {\n  finalStatus = 'failed';\n  cancelReason = `All topic review categories failed: ${failedCategorySlugs.join(', ') || 'unknown'}`.slice(0, 4000);\n  telegramText = `\ud83d\udea8 \u0420\u0430\u043d\u043a\u043e\u0432\u0438\u0439 \u043e\u0433\u043b\u044f\u0434 \u0442\u0435\u043c \u043f\u0440\u043e\u0432\u0430\u043b\u0435\u043d\u043e\\n\\n\u0423\u0441\u0456 ${failedCategories} \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0439 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043b\u0438\u0441\u044f \u043f\u043e\u043c\u0438\u043b\u043a\u043e\u044e.\\n\u041f\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0434\u043e\u0441\u0442\u0443\u043f \u0434\u043e Anthropic API \u0442\u0430 budget.`;\n}\nreturn [\n  {\n    json: {\n      runId: runContext.runId,\n      finalStatus,\n      cancelReason,\n      context: {\n        source: 'topic-reviewer',\n        executionId: String($execution.id),\n        startLogSucceeded: runContext.startLogSucceeded,\n        startLogError: runContext.startLogError,\n        totalCategories: results.length,\n        successfulCategories,\n        failedCategories,\n        failedCategorySlugs,\n        totalCreated,\n        totalSkipped,\n        totalCost: normalizedCost,\n        totalWebSearches,\n      },\n      telegramText,\n    },\n  },\n];"
       }
     },
     {
@@ -514,14 +528,14 @@
   "main": [
     [
       {
-        "node": "Review Category",
+        "node": "Aggregate Review Results",
         "type": "main",
         "index": 0
       }
     ],
     [
       {
-        "node": "Aggregate Review Results",
+        "node": "Review Category",
         "type": "main",
         "index": 0
       }
@@ -554,11 +568,22 @@
       "main": [
         [
           {
-            "node": "Split Categories",
+            "node": "Preserve Review Result",
             "type": "main",
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Preserve Review Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preserve Review Result": {
+      "main": [
         [
           {
             "node": "Split Categories",

@@ -34,6 +34,7 @@ services:
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
       DATABASE_NAME: ${POSTGRES_DB}
       N8N_WEBHOOK_URL: http://n8n:5678
+      CONTENT_GENERATOR_WEBHOOK_URL: http://n8n:5678/webhook/content-generator
     volumes:
       - .:/workspace
       - images_data:/app/uploads/images

@@ -160,7 +160,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for DALL-E 3 that visually represents this article.\\nThe image prompt should be in English, detailed, in style: 'editorial illustration, flat design, tech/science theme'.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for OpenAI GPT Image 1.5 that visually represents this article.\\nThe image prompt should be in English, detailed, and optimized for editorial illustration, flat design, tech/science theme.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
         "options": {}
       }
     },
@@ -715,7 +715,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for DALL-E 3 that visually represents this article.\\nThe image prompt should be in English, detailed, in style: 'editorial illustration, flat design, tech/science theme'.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for OpenAI GPT Image 1.5 that visually represents this article.\\nThe image prompt should be in English, detailed, and optimized for editorial illustration, flat design, tech/science theme.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
         "options": {}
       }
     },
@@ -860,7 +860,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
-        "url": "=http://nestjs-api:3000/api/internal/topic-suggestions/{{ $('Parse Suggestion Rewrite').item.json.suggestionId }}/mark-generated",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/topic-suggestions/{{ $('Parse Suggestion Rewrite').item.json.suggestionId }}/mark-generated",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -906,7 +906,7 @@
       "onError": "continueErrorOutput",
       "parameters": {
         "method": "POST",
-        "url": "=http://nestjs-api:3000/api/internal/topic-suggestions/{{ $json.suggestionId }}/mark-generation-failed",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/topic-suggestions/{{ $json.suggestionId }}/mark-generation-failed",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [

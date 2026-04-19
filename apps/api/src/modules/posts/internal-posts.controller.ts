@@ -17,6 +17,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
+import { CreateInternalPostDto } from './dto/create-internal-post.dto';
 import { CreatePostContentVersionDto } from './dto/create-post-content-version.dto';
 import { CreatePostImageDto } from './dto/create-post-image.dto';
 import { RegeneratePostContentDto } from './dto/regenerate-post-content.dto';
@@ -44,6 +45,21 @@ export class InternalPostsController {
     private readonly postVersionsService: PostVersionsService,
     private readonly postImagesService: PostImagesService,
   ) {}
+
+  @Post()
+  @ApiOperation({
+    summary: 'Create a draft post from an approved topic suggestion',
+  })
+  @ApiResponse({
+    status: HttpStatus.CREATED,
+    description: 'Draft post created from suggestion',
+    type: PostEntity,
+  })
+  async createFromSuggestion(
+    @Body() dto: CreateInternalPostDto,
+  ): Promise<PostEntity> {
+    return this.postsService.createFromSuggestion(dto);
+  }
 
   @Get(':id/active-version')
   @ApiOperation({ summary: 'Get the active content version for a post' })

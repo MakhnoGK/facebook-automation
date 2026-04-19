@@ -130,7 +130,7 @@
     },
     {
       "id": "11c255ab-d3fd-4d46-9f2b-d29681b6261f",
-      "name": "DALL-E 3 Image Generation",
+      "name": "GPT Image 1.5 Generation",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -829,7 +829,7 @@
         ]
       ]
     },
-    "DALL-E 3 Image Generation": {
+    "GPT Image 1.5 Generation": {
       "main": [
         [
           {
@@ -1135,7 +1135,7 @@
         ],
         [
           {
-            "node": "DALL-E 3 Image Generation",
+            "node": "GPT Image 1.5 Generation",
             "type": "main",
             "index": 0
           }

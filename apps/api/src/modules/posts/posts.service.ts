@@ -12,6 +12,7 @@ import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
 import type { AppConfig } from '../../config/app.config';
 import type { JsonObject } from '../../database/types/json.types';
 import { FindPostsResponseDto } from './dto/find-posts-response.dto';
+import { CreateInternalPostDto } from './dto/create-internal-post.dto';
 import { CreateManualPostDto } from './dto/create-manual-post.dto';
 import { PostFiltersDto } from './dto/post-filters.dto';
 import { PostStatsDto } from './dto/post-stats.dto';
@@ -53,6 +54,24 @@ export class PostsService {
     }
     const post = await this.postsRepository.create(dto);
     return { id: post.id, isDuplicate: false };
+  }
+
+  async createFromSuggestion(
+    dto: CreateInternalPostDto,
+  ): Promise<PostEntity> {
+    const existing = await this.postsRepository.findBySourceSuggestionId(
+      dto.sourceSuggestionId,
+    );
+    if (existing) {
+      return existing;
+    }
+    return this.postsRepository.createFromSuggestion({
+      sourceTitle: dto.sourceTitle,
+      rawContent: dto.rawContent,
+      sourceSuggestionId: dto.sourceSuggestionId,
+      ...(dto.sources !== undefined ? { sources: dto.sources } : {}),
+      ...(dto.status !== undefined ? { status: dto.status } : {}),
+    });
   }
 
   async createManualPost(dto: CreateManualPostDto): Promise<PostEntity> {

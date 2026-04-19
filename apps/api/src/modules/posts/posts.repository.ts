@@ -29,6 +29,14 @@ export interface CreateManualAssistedPostDto {
   sourceUrl?: string;
 }
 
+export interface CreateSuggestionPostDto {
+  sourceTitle: string;
+  rawContent: string;
+  sourceSuggestionId: string;
+  sources?: Array<{ url: string; title: string }>;
+  status?: PostStatus;
+}
+
 @Injectable()
 export class PostsRepository {
   constructor(
@@ -41,6 +49,34 @@ export class PostsRepository {
       .createQueryBuilder('post')
       .where('post.source_url = :url', { url })
       .getOne();
+  }
+
+  async findBySourceSuggestionId(
+    suggestionId: string,
+  ): Promise<PostEntity | null> {
+    return this.postRepository
+      .createQueryBuilder('post')
+      .where('post.source_suggestion_id = :suggestionId', { suggestionId })
+      .getOne();
+  }
+
+  async createFromSuggestion(
+    dto: CreateSuggestionPostDto,
+  ): Promise<PostEntity> {
+    const now = new Date();
+    const post = this.postRepository.create({
+      sourceUrl: `suggestion://${dto.sourceSuggestionId}`,
+      sourceTitle: dto.sourceTitle,
+      sourceName: PostSourceName.MANUAL,
+      sourceSuggestionId: dto.sourceSuggestionId,
+      rawContent: dto.rawContent,
+      publishedAt: now,
+      status: dto.status ?? PostStatus.DRAFT,
+      createdBy: 'topic_suggestion',
+      sources: (dto.sources ?? []) as unknown as PostEntity['sources'],
+    });
+
+    return this.postRepository.save(post);
   }
 
   async findById(id: number): Promise<PostEntity | null> {
