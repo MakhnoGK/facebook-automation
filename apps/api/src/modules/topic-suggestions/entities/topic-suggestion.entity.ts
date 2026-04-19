@@ -79,6 +79,12 @@ export class TopicSuggestion {
   @Column({ name: 'generated_post_id', type: 'int', nullable: true })
   generatedPostId: number | null = null;
 
+  @Column({ name: 'last_generation_error', type: 'text', nullable: true })
+  lastGenerationError: string | null = null;
+
+  @Column({ name: 'generation_attempt_count', type: 'int', default: 0 })
+  generationAttemptCount = 0;
+
   @ManyToOne(() => PostEntity, {
     nullable: true,
     onDelete: 'SET NULL',

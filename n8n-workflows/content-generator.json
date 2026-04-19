@@ -556,6 +556,425 @@
         "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ ${$workflow.name} HTTP error\\n\\nExecution: ${$execution.id}\\nPost: ${$json.postId ?? $json.id ?? 'n/a'}\\nStatus: ${$json.statusCode ?? 'n/a'}\\nMessage: ${$json.error?.message ?? $json.message ?? $json.body?.message ?? JSON.stringify($json.body ?? $json.error ?? $json).slice(0, 1500)}` } }}",
         "options": {}
       }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000001",
+      "name": "Suggestion Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        240,
+        780
+      ],
+      "webhookId": "b1f3c2d4-5678-4abc-9def-100000000001",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "content-generator",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000002",
+      "name": "Authorize Suggestion Webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        780
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const expected = $env.INTERNAL_API_KEY;\nconst headers = $input.item.json?.headers ?? {};\nconst provided = headers['x-internal-api-key'] ?? headers['X-Internal-Api-Key'] ?? headers['x-internal-key'] ?? '';\nconst body = $input.item.json?.body ?? {};\nif (!expected || provided !== expected) {\n  return { json: { route: 'unauthorized', statusCode: 401, message: 'Invalid or missing x-internal-api-key header' } };\n}\nif (body?.source !== 'topic_suggestion') {\n  return { json: { route: 'unsupported_source', statusCode: 400, message: `Unsupported source: ${body?.source ?? 'undefined'}` } };\n}\nreturn { json: { route: 'authorized', payload: body } };"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000003",
+      "name": "Route Suggestion Auth",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        680,
+        780
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'authorized' ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000004",
+      "name": "Log Suggestion Auth Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        660
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "console.warn(`content-generator webhook rejected | route=${$json.route} | status=${$json.statusCode} | message=${$json.message}`);\nreturn { json: $input.item.json };"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000005",
+      "name": "Normalize Suggestion Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        820
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $input.item.json?.payload ?? {};\nconst suggestionId = typeof payload.suggestionId === 'string' ? payload.suggestionId.trim() : '';\nconst titleUk = typeof payload.titleUk === 'string' ? payload.titleUk.trim() : '';\nconst summaryUk = typeof payload.summaryUk === 'string' ? payload.summaryUk.trim() : '';\nconst categorySlug = typeof payload.categorySlug === 'string' ? payload.categorySlug.trim() : '';\nconst categoryNameUk = typeof payload.categoryNameUk === 'string' ? payload.categoryNameUk.trim() : '';\nconst promptHints = typeof payload.promptHints === 'string' ? payload.promptHints.trim() : '';\nconst rawSources = Array.isArray(payload.sources) ? payload.sources : [];\nconst sources = rawSources\n  .filter((entry) => entry && typeof entry.url === 'string' && typeof entry.title === 'string')\n  .map((entry) => ({ url: String(entry.url).trim(), title: String(entry.title).trim() }))\n  .filter((entry) => entry.url !== '' && entry.title !== '')\n  .slice(0, 10);\nif (!suggestionId || !titleUk || !summaryUk) {\n  throw new Error(`Invalid topic_suggestion payload: suggestionId=${suggestionId}, titleUk.len=${titleUk.length}, summaryUk.len=${summaryUk.length}`);\n}\nconst rawContent = promptHints\n  ? `${summaryUk}\\n\\nPrompt hints:\\n${promptHints}`\n  : summaryUk;\nreturn {\n  json: {\n    source: 'topic_suggestion',\n    suggestionId,\n    sourceSuggestionId: suggestionId,\n    sourceTitle: titleUk,\n    rawContent,\n    titleUk,\n    summaryUk,\n    categorySlug,\n    categoryNameUk,\n    promptHints: promptHints || null,\n    sources,\n    postId: null,\n  },\n};"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000006",
+      "name": "Create Suggestion Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        820
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { sourceTitle: $json.sourceTitle, rawContent: $json.rawContent, sources: $json.sources, sourceSuggestionId: $json.sourceSuggestionId, status: 'draft' } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000007",
+      "name": "Extract Suggestion Post Id",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        820
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const suggestion = $('Normalize Suggestion Payload').item.json;\nconst response = $input.item.json ?? {};\nconst body = response.body ?? response;\nconst postId = Number(body?.id ?? body?.postId ?? body?.data?.id);\nif (!Number.isInteger(postId) || postId <= 0) {\n  throw new Error(`Create suggestion post did not return a valid id. Response: ${JSON.stringify(body).slice(0, 800)}`);\n}\nreturn {\n  json: {\n    ...suggestion,\n    id: postId,\n    postId,\n  },\n};"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000008",
+      "name": "Claude API Rewrite Suggestion",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        820
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-api-key",
+              "value": "={{ $env.ANTHROPIC_API_KEY }}"
+            },
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: $env.ANTHROPIC_MODEL, max_tokens: 1024, system: 'You are a content writer for a Ukrainian tech/science Facebook page. Write engaging posts in Ukrainian language.', messages: [ { role: 'user', content: `Rewrite this article as an engaging Facebook post in Ukrainian.\\n\\nRules:\\n- 150-300 words\\n- Start with a hook (surprising fact or question)\\n- Use simple language, avoid jargon\\n- End with a question to encourage comments\\n- Add 3-5 relevant hashtags at the end\\n- Do NOT use markdown formatting\\n\\nAlso generate an image prompt for DALL-E 3 that visually represents this article.\\nThe image prompt should be in English, detailed, in style: 'editorial illustration, flat design, tech/science theme'.\\n\\nRespond ONLY with valid JSON, no other text:\\n{\\n  \\\"postText\\\": \\\"...\\\",\\n  \\\"imagePrompt\\\": \\\"...\\\"\\n}\\n\\nArticle title: ${$json.sourceTitle}\\nArticle content: ${$json.rawContent}` } ] } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000009",
+      "name": "Parse Suggestion Rewrite",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        820
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json;\nconst original = $('Extract Suggestion Post Id').item.json;\nconst postId = original.postId;\nconst suggestionId = original.suggestionId;\nif (source.error || (typeof source.statusCode === 'number' && source.statusCode >= 400)) {\n  return { json: { route: 'error', postId, suggestionId, failedStage: 'rewrite', errorMessage: source.error?.message ?? source.message ?? source.body?.error?.message ?? JSON.stringify(source).slice(0, 1500) } };\n}\nconst textBlock = Array.isArray(source.content)\n  ? source.content.find((entry) => entry?.type === 'text')\n  : null;\nconst rawText = typeof textBlock?.text === 'string' ? textBlock.text.trim() : '';\nconst normalizedText = rawText\n  .replace(/^```json\\s*/i, '')\n  .replace(/^```\\s*/i, '')\n  .replace(/```$/i, '')\n  .trim();\nlet parsed;\ntry {\n  parsed = JSON.parse(normalizedText);\n} catch (error) {\n  return { json: { route: 'error', postId, suggestionId, failedStage: 'rewrite', errorMessage: error instanceof Error ? error.message : 'Invalid Claude JSON response', rawResponse: rawText.slice(0, 1500) } };\n}\nconst postText = typeof parsed.postText === 'string' ? parsed.postText.trim() : '';\nconst imagePrompt = typeof parsed.imagePrompt === 'string' ? parsed.imagePrompt.trim() : '';\nif (!postText || !imagePrompt) {\n  return { json: { route: 'error', postId, suggestionId, failedStage: 'rewrite', errorMessage: 'Claude response did not include postText and imagePrompt', rawResponse: rawText.slice(0, 1500) } };\n}\nconst inputTokens = Number(source.usage?.input_tokens ?? 0);\nconst outputTokens = Number(source.usage?.output_tokens ?? 0);\nconst inputCost = (inputTokens / 1000000) * 3.0;\nconst outputCost = (outputTokens / 1000000) * 15.0;\nconst totalCost = Number((inputCost + outputCost).toFixed(6));\nreturn {\n  json: {\n    route: 'continue',\n    postId,\n    suggestionId,\n    postText,\n    imagePrompt,\n    inputTokens,\n    outputTokens,\n    totalCost,\n  },\n};"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000a",
+      "name": "Route Suggestion Rewrite",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2000,
+        820
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.route === 'error' ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000b",
+      "name": "Record Suggestion Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2220,
+        900
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/usage",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'rewrite', inputTokens: $json.inputTokens, outputTokens: $json.outputTokens, costUsd: $json.totalCost, postId: $json.postId } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000c",
+      "name": "Save Suggestion Version",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        900
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $json.postId }}/versions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { textContent: $json.postText, imagePrompt: $json.imagePrompt, createdBy: 'automated' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000d",
+      "name": "Mark Suggestion Post Generated",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        900
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/posts/{{ $('Parse Suggestion Rewrite').item.json.postId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: 'generated' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000e",
+      "name": "Mark Suggestion Generated",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        900
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "=http://nestjs-api:3000/api/internal/topic-suggestions/{{ $('Parse Suggestion Rewrite').item.json.suggestionId }}/mark-generated",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { postId: $('Parse Suggestion Rewrite').item.json.postId } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-10000000000f",
+      "name": "Prepare Suggestion Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2440,
+        700
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const payload = $input.item.json ?? {};\nlet suggestionId = payload.suggestionId;\nlet postId = payload.postId;\nlet failedStage = payload.failedStage;\nlet errorMessage = payload.errorMessage;\ntry {\n  const suggestion = $('Normalize Suggestion Payload').item.json;\n  if (suggestion) {\n    suggestionId = suggestionId || suggestion.suggestionId;\n  }\n} catch (_e) {}\ntry {\n  const post = $('Extract Suggestion Post Id').item.json;\n  if (post) {\n    postId = postId || post.postId;\n  }\n} catch (_e) {}\nif (!failedStage) {\n  if (!postId) {\n    failedStage = 'post_create';\n  } else {\n    failedStage = 'post_create';\n  }\n}\nif (!errorMessage) {\n  errorMessage = payload.error?.message\n    ?? payload.message\n    ?? payload.body?.message\n    ?? payload.body?.error?.message\n    ?? (typeof payload === 'object' ? JSON.stringify(payload).slice(0, 1500) : String(payload));\n}\nif (typeof errorMessage !== 'string') {\n  try {\n    errorMessage = JSON.stringify(errorMessage).slice(0, 1500);\n  } catch (_e) {\n    errorMessage = String(errorMessage);\n  }\n}\nreturn {\n  json: {\n    suggestionId: suggestionId ?? null,\n    postId: postId ?? null,\n    failedStage,\n    errorMessage: errorMessage.slice(0, 1500),\n  },\n};"
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000010",
+      "name": "Mark Suggestion Generation Failed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2660,
+        700
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "=http://nestjs-api:3000/api/internal/topic-suggestions/{{ $json.suggestionId }}/mark-generation-failed",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { errorMessage: $json.errorMessage, failedStage: $json.failedStage } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000011",
+      "name": "Notify Suggestion Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2880,
+        700
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: `⚠️ Генерація з topic_suggestion впала\\n\\nSuggestion: ${$('Prepare Suggestion Failure').item.json.suggestionId ?? 'n/a'}\\nPost: ${$('Prepare Suggestion Failure').item.json.postId ?? 'n/a'}\\nStage: ${$('Prepare Suggestion Failure').item.json.failedStage}\\nError: ${$('Prepare Suggestion Failure').item.json.errorMessage}` } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "b1f3c2d4-5678-4abc-9def-100000000012",
+      "name": "Trigger Suggestion Image Generation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        900
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.WEBHOOK_URL ? $env.WEBHOOK_URL.replace(/\\/$/, '') + '/webhook/generate-image' : 'http://n8n:5678/webhook/generate-image' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.INTERNAL_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { postId: $('Parse Suggestion Rewrite').item.json.postId, imagePrompt: $('Parse Suggestion Rewrite').item.json.imagePrompt } }}",
+        "options": {}
+      }
     }
   ],
   "connections": {
@@ -873,6 +1292,233 @@
         [
           {
             "node": "Notify HTTP Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Suggestion Webhook": {
+      "main": [
+        [
+          {
+            "node": "Authorize Suggestion Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorize Suggestion Webhook": {
+      "main": [
+        [
+          {
+            "node": "Route Suggestion Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Suggestion Auth": {
+      "main": [
+        [
+          {
+            "node": "Log Suggestion Auth Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Suggestion Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Suggestion Payload": {
+      "main": [
+        [
+          {
+            "node": "Create Suggestion Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Suggestion Post": {
+      "main": [
+        [
+          {
+            "node": "Extract Suggestion Post Id",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Suggestion Post Id": {
+      "main": [
+        [
+          {
+            "node": "Claude API Rewrite Suggestion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude API Rewrite Suggestion": {
+      "main": [
+        [
+          {
+            "node": "Parse Suggestion Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Suggestion Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Suggestion Rewrite": {
+      "main": [
+        [
+          {
+            "node": "Route Suggestion Rewrite",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Suggestion Rewrite": {
+      "main": [
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Suggestion Usage",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Suggestion Version",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Suggestion Version": {
+      "main": [
+        [
+          {
+            "node": "Mark Suggestion Post Generated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Suggestion Post Generated": {
+      "main": [
+        [
+          {
+            "node": "Mark Suggestion Generated",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Suggestion Generated": {
+      "main": [
+        [
+          {
+            "node": "Trigger Suggestion Image Generation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Suggestion Image Generation": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Prepare Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Suggestion Failure": {
+      "main": [
+        [
+          {
+            "node": "Mark Suggestion Generation Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Suggestion Generation Failed": {
+      "main": [
+        [
+          {
+            "node": "Notify Suggestion Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Suggestion Failure",
             "type": "main",
             "index": 0
           }

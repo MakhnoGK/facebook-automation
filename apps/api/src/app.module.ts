@@ -15,6 +15,8 @@ import type {
   FacebookConfig,
   NotificationsConfig,
 } from './config/app.config';
+import type { ContentGeneratorConfig } from './config/content-generator.config';
+import { contentGeneratorConfig } from './config/content-generator.config';
 import type { DatabaseConfig } from './config/database.config';
 import { databaseConfig } from './config/database.config';
 import type { TopicReviewConfig } from './config/topic-review.config';
@@ -46,6 +48,7 @@ const repoRoot = resolve(process.cwd(), '../..');
         databaseConfig,
         topicReviewConfig,
         anthropicConfig,
+        contentGeneratorConfig,
       ],
       envFilePath: [
         resolve(repoRoot, '.env.local'),
@@ -104,6 +107,18 @@ const repoRoot = resolve(process.cwd(), '../..');
           .default(48),
         TOPIC_REVIEW_CRON: Joi.string().min(1).default('0 6 * * *'),
         TOPIC_REVIEW_CRON_ENABLED: Joi.boolean().default(true),
+        CONTENT_GENERATOR_MOCK_MODE: Joi.boolean().default(false),
+        CONTENT_GENERATOR_WEBHOOK_URL: Joi.string().when(
+          'CONTENT_GENERATOR_MOCK_MODE',
+          {
+            is: false,
+            then: Joi.string().uri().allow('').default(''),
+            otherwise: Joi.string().allow('').default(''),
+          },
+        ),
+        CONTENT_GENERATOR_AUTH_HEADER: Joi.string()
+          .min(1)
+          .default('x-internal-api-key'),
       }),
       validationOptions: {
         abortEarly: false,
@@ -121,6 +136,7 @@ const repoRoot = resolve(process.cwd(), '../..');
             database: DatabaseConfig;
             topicReview: TopicReviewConfig;
             anthropic: AnthropicConfig;
+            contentGenerator: ContentGeneratorConfig;
           },
           true
         >,

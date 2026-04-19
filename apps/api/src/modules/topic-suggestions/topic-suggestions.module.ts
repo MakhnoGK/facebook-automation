@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
+import { ContentGeneratorTriggerModule } from '../content-generator-trigger/content-generator-trigger.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { PostEntity } from '../posts/entities/post.entity';
 import { TopicCategoriesModule } from '../topic-categories/topic-categories.module';
 import { TopicCategory } from '../topic-categories/entities/topic-category.entity';
@@ -20,6 +22,8 @@ import { ExpireSuggestionsTask } from './tasks/expire-suggestions.task';
 @Module({
   imports: [
     TopicCategoriesModule,
+    ContentGeneratorTriggerModule,
+    NotificationsModule,
     TypeOrmModule.forFeature([
       TopicSuggestion,
       TopicCategory,

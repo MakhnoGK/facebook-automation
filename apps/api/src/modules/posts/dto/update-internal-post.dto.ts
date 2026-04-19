@@ -6,6 +6,7 @@ import {
   IsOptional,
   IsString,
   IsUrl,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -38,4 +39,11 @@ export class UpdateInternalPostDto {
   @ValidateNested({ each: true })
   @Type(() => PostSourceReferenceDto)
   sources?: PostSourceReferenceDto[];
+
+  @ApiPropertyOptional({
+    description: 'UUID of the topic suggestion this post was generated from',
+  })
+  @IsOptional()
+  @IsUUID()
+  sourceSuggestionId?: string;
 }

@@ -20,10 +20,7 @@ import { RejectPostDto } from './dto/reject-post.dto';
 import { UploadGeneratedImageDto } from './dto/upload-generated-image.dto';
 import { UpdateGeneratedPostDto } from './dto/update-generated-post.dto';
 import { UpdatePostImageDto } from './dto/update-post-image.dto';
-import {
-  UpdateInternalPostDto,
-  type PostSourceReferenceDto,
-} from './dto/update-internal-post.dto';
+import { UpdateInternalPostDto } from './dto/update-internal-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
 import type { PostImageEntity } from './entities/post-image.entity';
@@ -259,6 +256,10 @@ export class PostsService {
         url: source.url,
         title: source.title,
       })) as JsonObject[];
+    }
+
+    if (dto.sourceSuggestionId !== undefined) {
+      post.sourceSuggestionId = dto.sourceSuggestionId;
     }
 
     return this.postsRepository.save(post);

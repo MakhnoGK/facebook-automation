@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   ConflictException,
   Inject,
   Injectable,
@@ -6,9 +7,20 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DataSource, In, QueryFailedError } from 'typeorm';
+import { NOTIFICATION_CHANNEL_TOKEN } from '@facebook-automation/shared';
+import type { INotificationChannel } from '@facebook-automation/shared';
+import { NotificationLevel } from '@facebook-automation/shared';
+import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
+import { InjectRepository } from '@nestjs/typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
+import { PostEntity } from '../posts/entities/post.entity';
 import { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
+import { ContentGeneratorTriggerError } from '../content-generator-trigger/errors/content-generator-trigger.error';
+import type {
+  IContentGeneratorClient,
+  TriggerFromSuggestionPayload,
+} from '../content-generator-trigger/interfaces/content-generator-client.interface';
+import { CONTENT_GENERATOR_CLIENT_TOKEN } from '../content-generator-trigger/interfaces/content-generator-client.tokens';
 import { ExpireStaleSuggestionsResponseDto } from './dto/expire-stale-suggestions-response.dto';
 import {
   BulkRejectSuggestionSkipDto,
@@ -48,8 +60,14 @@ export class TopicSuggestionsService {
     >,
     private readonly topicCategoriesRepository: TopicCategoriesRepository,
     private readonly topicSuggestionsRepository: TopicSuggestionsRepository,
+    @InjectRepository(PostEntity)
+    private readonly postsRepository: Repository<PostEntity>,
     @Inject(TOPIC_REVIEWER_TOKEN)
     private readonly topicReviewer: ITopicReviewer,
+    @Inject(CONTENT_GENERATOR_CLIENT_TOKEN)
+    private readonly contentGeneratorClient: IContentGeneratorClient,
+    @Inject(NOTIFICATION_CHANNEL_TOKEN)
+    private readonly notificationChannel: INotificationChannel,
   ) {}
 
   async runReviewForCategory(
@@ -175,6 +193,91 @@ export class TopicSuggestionsService {
   }
 
   async approve(id: string, actor: string): Promise<TopicSuggestion> {
+    const suggestion = await this.flipToApproved(id, actor);
+    const payload = this.buildTriggerPayload(suggestion);
+
+    try {
+      await this.contentGeneratorClient.triggerFromSuggestion(payload);
+    } catch (error) {
+      await this.revertApproval(
+        suggestion.id,
+        this.formatTriggerError(error),
+      );
+
+      throw new BadGatewayException(
+        'Не вдалося запустити генерацію контенту',
+        {
+          cause: error instanceof Error ? error : new Error(String(error)),
+        },
+      );
+    }
+
+    return suggestion;
+  }
+
+  async retryGeneration(id: string, _actor: string): Promise<TopicSuggestion> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    let suggestion: TopicSuggestion;
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const existing = await repository.findOne({
+        where: { id },
+        relations: { category: true },
+      });
+
+      if (!existing) {
+        throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
+      }
+
+      if (
+        existing.status !== TopicSuggestionStatus.APPROVED ||
+        existing.lastGenerationError === null
+      ) {
+        throw new ConflictException('No failed generation to retry');
+      }
+
+      existing.generationAttemptCount += 1;
+      existing.lastGenerationError = null;
+      suggestion = await repository.save(existing);
+
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+
+    const payload = this.buildTriggerPayload(suggestion);
+
+    try {
+      await this.contentGeneratorClient.triggerFromSuggestion(payload);
+    } catch (error) {
+      await this.recordGenerationError(
+        suggestion.id,
+        this.formatTriggerError(error),
+      );
+
+      throw new BadGatewayException(
+        'Не вдалося перезапустити генерацію контенту',
+        {
+          cause: error instanceof Error ? error : new Error(String(error)),
+        },
+      );
+    }
+
+    return suggestion;
+  }
+
+  async markGenerated(
+    id: string,
+    postId: number,
+  ): Promise<TopicSuggestion> {
     const queryRunner = this.dataSource.createQueryRunner();
 
     await queryRunner.connect();
@@ -184,36 +287,110 @@ export class TopicSuggestionsService {
       const repository = queryRunner.manager.getRepository(TopicSuggestion);
       const suggestion = await repository.findOne({
         where: { id },
-        relations: {
-          category: true,
-        },
+        relations: { category: true },
       });
 
       if (!suggestion) {
         throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
       }
 
-      this.ensurePendingStatus(suggestion, 'approve');
-
-      if (suggestion.expiresAt <= new Date()) {
-        throw new ConflictException('Suggestion has already expired');
+      if (suggestion.status === TopicSuggestionStatus.GENERATED) {
+        this.logger.warn(
+          `markGenerated called on already-generated suggestion ${id} (idempotent no-op)`,
+        );
+        await queryRunner.commitTransaction();
+        return suggestion;
       }
 
-      suggestion.status = TopicSuggestionStatus.APPROVED;
-      suggestion.approvedAt = new Date();
-      suggestion.approvedBy = actor;
+      if (suggestion.status !== TopicSuggestionStatus.APPROVED) {
+        throw new ConflictException(
+          `Suggestion must be in approved to mark as generated (current: ${suggestion.status})`,
+        );
+      }
 
-      const savedSuggestion = await repository.save(suggestion);
+      const postExists = await this.postsRepository
+        .createQueryBuilder('post')
+        .where('post.id = :id', { id: postId })
+        .getCount();
+
+      if (postExists === 0) {
+        throw new NotFoundException('Post not found');
+      }
+
+      suggestion.status = TopicSuggestionStatus.GENERATED;
+      suggestion.generatedPostId = postId;
+
+      const saved = await repository.save(suggestion);
 
       await queryRunner.commitTransaction();
 
-      return savedSuggestion;
+      return saved;
     } catch (error) {
       await queryRunner.rollbackTransaction();
       throw error;
     } finally {
       await queryRunner.release();
     }
+  }
+
+  async markGenerationFailed(
+    id: string,
+    errorMessage: string,
+    failedStage?: string,
+  ): Promise<TopicSuggestion> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    let saved: TopicSuggestion;
+    let titleForNotification: string;
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestion = await repository.findOne({
+        where: { id },
+        relations: { category: true },
+      });
+
+      if (!suggestion) {
+        throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
+      }
+
+      if (suggestion.status === TopicSuggestionStatus.GENERATED) {
+        throw new ConflictException(
+          'Cannot mark generation as failed on an already-generated suggestion',
+        );
+      }
+
+      if (suggestion.status !== TopicSuggestionStatus.APPROVED) {
+        throw new ConflictException(
+          `Suggestion must be in approved to mark generation as failed (current: ${suggestion.status})`,
+        );
+      }
+
+      suggestion.lastGenerationError = this.composeErrorMessage(
+        errorMessage,
+        failedStage,
+      );
+      saved = await repository.save(suggestion);
+      titleForNotification = suggestion.titleUk;
+
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+
+    await this.sendGenerationFailedNotification(
+      titleForNotification,
+      errorMessage,
+      failedStage,
+    );
+
+    return saved;
   }
 
   async reject(
@@ -356,6 +533,186 @@ export class TopicSuggestionsService {
     }
 
     return { expiredCount };
+  }
+
+  private async flipToApproved(
+    id: string,
+    actor: string,
+  ): Promise<TopicSuggestion> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestion = await repository.findOne({
+        where: { id },
+        relations: { category: true },
+      });
+
+      if (!suggestion) {
+        throw new NotFoundException(`Topic suggestion with id "${id}" was not found`);
+      }
+
+      this.ensurePendingStatus(suggestion, 'approve');
+
+      if (suggestion.expiresAt <= new Date()) {
+        throw new ConflictException('Suggestion has already expired');
+      }
+
+      suggestion.status = TopicSuggestionStatus.APPROVED;
+      suggestion.approvedAt = new Date();
+      suggestion.approvedBy = actor;
+      suggestion.generationAttemptCount += 1;
+      suggestion.lastGenerationError = null;
+
+      const saved = await repository.save(suggestion);
+
+      await queryRunner.commitTransaction();
+
+      return saved;
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  private async revertApproval(
+    id: string,
+    errorMessage: string,
+  ): Promise<void> {
+    const queryRunner = this.dataSource.createQueryRunner();
+
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    try {
+      const repository = queryRunner.manager.getRepository(TopicSuggestion);
+      const suggestion = await repository.findOne({
+        where: { id },
+        relations: { category: true },
+      });
+
+      if (!suggestion) {
+        await queryRunner.commitTransaction();
+        return;
+      }
+
+      suggestion.status = TopicSuggestionStatus.PENDING_APPROVAL;
+      suggestion.approvedAt = null;
+      suggestion.approvedBy = null;
+      suggestion.lastGenerationError = errorMessage;
+
+      await repository.save(suggestion);
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      this.logger.error(
+        `Failed to revert approval for suggestion ${id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    } finally {
+      await queryRunner.release();
+    }
+  }
+
+  private async recordGenerationError(
+    id: string,
+    errorMessage: string,
+  ): Promise<void> {
+    try {
+      await this.dataSource
+        .createQueryBuilder()
+        .update(TopicSuggestion)
+        .set({
+          lastGenerationError: errorMessage,
+          updatedAt: () => 'NOW()',
+        })
+        .where('id = :id', { id })
+        .execute();
+    } catch (error) {
+      this.logger.error(
+        `Failed to record generation error for suggestion ${id}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  private buildTriggerPayload(
+    suggestion: TopicSuggestion,
+  ): TriggerFromSuggestionPayload {
+    const category = suggestion.category;
+    const promptHints = category?.promptHints ?? undefined;
+
+    return {
+      source: 'topic_suggestion',
+      suggestionId: suggestion.id,
+      titleUk: suggestion.titleUk,
+      summaryUk: suggestion.summaryUk,
+      sources: suggestion.sources.map((source) => ({
+        url: source.url,
+        title: source.title,
+        ...(source.publishedAt !== undefined
+          ? { publishedAt: source.publishedAt }
+          : {}),
+      })),
+      categorySlug: category?.slug ?? '',
+      categoryNameUk: category?.nameUk ?? '',
+      ...(promptHints !== undefined ? { promptHints } : {}),
+    };
+  }
+
+  private formatTriggerError(error: unknown): string {
+    if (error instanceof ContentGeneratorTriggerError) {
+      const suffix =
+        error.statusCode !== null ? ` (HTTP ${error.statusCode})` : '';
+      return `${error.message}${suffix}`;
+    }
+
+    if (error instanceof Error) {
+      return error.message;
+    }
+
+    return String(error);
+  }
+
+  private composeErrorMessage(
+    errorMessage: string,
+    failedStage?: string,
+  ): string {
+    if (failedStage !== undefined && failedStage.trim() !== '') {
+      return `[${failedStage.trim()}] ${errorMessage}`;
+    }
+
+    return errorMessage;
+  }
+
+  private async sendGenerationFailedNotification(
+    titleUk: string,
+    errorMessage: string,
+    failedStage?: string,
+  ): Promise<void> {
+    const message = [
+      '⚠️ Генерація контенту з теми провалена',
+      `Тема: ${titleUk}`,
+      `Етап: ${failedStage ?? 'unknown'}`,
+      `Помилка: ${errorMessage}`,
+    ].join('\n');
+
+    try {
+      await this.notificationChannel.send(NotificationLevel.ERROR, message);
+    } catch (error) {
+      this.logger.error(
+        `Failed to send generation-failed notification: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   private buildTopicSuggestionPayload(

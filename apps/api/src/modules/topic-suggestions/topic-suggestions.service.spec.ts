@@ -1,14 +1,23 @@
 import {
+  BadGatewayException,
   ConflictException,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
+import type { INotificationChannel } from '@facebook-automation/shared';
+import { NotificationLevel } from '@facebook-automation/shared';
 import { In, QueryFailedError } from 'typeorm';
-import type { DataSource } from 'typeorm';
+import type { DataSource, Repository } from 'typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
+import type { PostEntity } from '../posts/entities/post.entity';
 import type { TopicCategory } from '../topic-categories/entities/topic-category.entity';
 import type { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
+import { ContentGeneratorTriggerError } from '../content-generator-trigger/errors/content-generator-trigger.error';
+import type {
+  IContentGeneratorClient,
+  TriggerFromSuggestionPayload,
+} from '../content-generator-trigger/interfaces/content-generator-client.interface';
 import type { ListSuggestionsDto } from './dto/list-suggestions.dto';
 import {
   TopicSuggestion,
@@ -85,6 +94,23 @@ type QueryRunnerMock = {
   };
 };
 
+type PostsRepositoryQueryBuilderMock = {
+  where: jest.Mock<PostsRepositoryQueryBuilderMock, [string, Record<string, unknown>]>;
+  getCount: jest.Mock<Promise<number>, []>;
+};
+
+type PostsRepositoryMock = {
+  createQueryBuilder: jest.Mock<PostsRepositoryQueryBuilderMock, [string]>;
+};
+
+type ContentGeneratorClientMock = {
+  triggerFromSuggestion: jest.Mock<Promise<void>, [TriggerFromSuggestionPayload]>;
+};
+
+type NotificationChannelMock = {
+  send: jest.Mock<Promise<void>, [NotificationLevel, string]>;
+};
+
 type ExpireSuggestionsQueryBuilderMock = {
   update: jest.Mock<ExpireSuggestionsQueryBuilderMock, [typeof TopicSuggestion]>;
   set: jest.Mock<ExpireSuggestionsQueryBuilderMock, [Record<string, unknown>]>;
@@ -131,6 +157,8 @@ const buildTopicSuggestion = (
   approvedAt: null,
   generatedPostId: null,
   generatedPost: null,
+  lastGenerationError: null,
+  generationAttemptCount: 0,
   embedding: null,
   expiresAt: new Date('2026-04-21T08:00:00.000Z'),
   workflowRunId: null,
@@ -171,6 +199,10 @@ describe('TopicSuggestionsService', () => {
   let topicSuggestionPersistenceRepository: TopicSuggestionPersistenceRepositoryMock;
   let queryRunner: QueryRunnerMock;
   let expireSuggestionsQueryBuilder: ExpireSuggestionsQueryBuilderMock;
+  let postsRepository: PostsRepositoryMock;
+  let postsQueryBuilder: PostsRepositoryQueryBuilderMock;
+  let contentGeneratorClient: ContentGeneratorClientMock;
+  let notificationChannel: NotificationChannelMock;
   let dataSource: DataSource;
 
   beforeEach(() => {
@@ -241,6 +273,30 @@ describe('TopicSuggestionsService', () => {
       createQueryRunner: jest.fn(() => queryRunner),
       createQueryBuilder: jest.fn(() => expireSuggestionsQueryBuilder),
     } as unknown as DataSource;
+    postsQueryBuilder = {
+      where: jest.fn<
+        PostsRepositoryQueryBuilderMock,
+        [string, Record<string, unknown>]
+      >((_condition: string, _params: Record<string, unknown>) =>
+        postsQueryBuilder,
+      ),
+      getCount: jest.fn(() => Promise.resolve(1)),
+    };
+    postsRepository = {
+      createQueryBuilder: jest.fn<PostsRepositoryQueryBuilderMock, [string]>(
+        (_alias: string) => postsQueryBuilder,
+      ),
+    };
+    contentGeneratorClient = {
+      triggerFromSuggestion: jest.fn(
+        (_payload: TriggerFromSuggestionPayload) => Promise.resolve(),
+      ),
+    };
+    notificationChannel = {
+      send: jest.fn((_level: NotificationLevel, _message: string) =>
+        Promise.resolve(),
+      ),
+    };
 
     service = new TopicSuggestionsService(
       dataSource,
@@ -252,7 +308,10 @@ describe('TopicSuggestionsService', () => {
       >,
       topicCategoriesRepository as unknown as TopicCategoriesRepository,
       topicSuggestionsRepository as unknown as TopicSuggestionsRepository,
+      postsRepository as unknown as Repository<PostEntity>,
       topicReviewer as unknown as ITopicReviewer,
+      contentGeneratorClient as unknown as IContentGeneratorClient,
+      notificationChannel as unknown as INotificationChannel,
     );
   });
 
@@ -616,5 +675,305 @@ describe('TopicSuggestionsService', () => {
         },
       ],
     });
+  });
+
+  it('triggers content generator with normalized payload on approve', async () => {
+    const category = buildTopicCategory({
+      slug: 'physics',
+      nameUk: 'Фізика',
+      promptHints: 'Підказки',
+    });
+    const suggestion = buildTopicSuggestion({
+      category,
+      categoryId: category.id,
+      titleUk: 'Тема X',
+      summaryUk: 'Опис X',
+      sources: [{ url: 'https://example.com/1', title: 'Source 1' }],
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+
+    await service.approve(suggestion.id, 'admin');
+
+    expect(contentGeneratorClient.triggerFromSuggestion).toHaveBeenCalledWith({
+      source: 'topic_suggestion',
+      suggestionId: suggestion.id,
+      titleUk: 'Тема X',
+      summaryUk: 'Опис X',
+      sources: [{ url: 'https://example.com/1', title: 'Source 1' }],
+      categorySlug: 'physics',
+      categoryNameUk: 'Фізика',
+      promptHints: 'Підказки',
+    });
+  });
+
+  it('increments generationAttemptCount and clears lastGenerationError on approve', async () => {
+    const suggestion = buildTopicSuggestion({
+      generationAttemptCount: 1,
+      lastGenerationError: 'previous error',
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+
+    const result = await service.approve(suggestion.id, 'admin');
+
+    expect(result.generationAttemptCount).toBe(2);
+    expect(result.lastGenerationError).toBeNull();
+  });
+
+  it('reverts approval and throws BadGatewayException when trigger fails', async () => {
+    const suggestion = buildTopicSuggestion();
+    // First findOne: flipToApproved. Second findOne: revertApproval.
+    topicSuggestionPersistenceRepository.findOne
+      .mockResolvedValueOnce(suggestion)
+      .mockResolvedValueOnce(suggestion);
+    topicSuggestionPersistenceRepository.save.mockImplementation((saved) =>
+      Promise.resolve(saved),
+    );
+    contentGeneratorClient.triggerFromSuggestion.mockRejectedValueOnce(
+      new ContentGeneratorTriggerError('Webhook down', { statusCode: 503 }),
+    );
+
+    await expect(service.approve(suggestion.id, 'admin')).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+
+    const saveCalls = topicSuggestionPersistenceRepository.save.mock.calls;
+    const lastSaved = saveCalls[saveCalls.length - 1]?.[0] as TopicSuggestion;
+    expect(lastSaved.status).toBe(TopicSuggestionStatus.PENDING_APPROVAL);
+    expect(lastSaved.approvedAt).toBeNull();
+    expect(lastSaved.approvedBy).toBeNull();
+    expect(lastSaved.lastGenerationError).toContain('Webhook down');
+    expect(lastSaved.lastGenerationError).toContain('HTTP 503');
+  });
+
+  it('retries generation on approved suggestion with prior error', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.APPROVED,
+      lastGenerationError: 'previous error',
+      generationAttemptCount: 1,
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+
+    const result = await service.retryGeneration(suggestion.id, 'admin');
+
+    expect(result.generationAttemptCount).toBe(2);
+    expect(result.lastGenerationError).toBeNull();
+    expect(contentGeneratorClient.triggerFromSuggestion).toHaveBeenCalledWith(
+      expect.objectContaining({ suggestionId: suggestion.id }),
+    );
+  });
+
+  it('throws ConflictException when retrying without prior failure', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        status: TopicSuggestionStatus.APPROVED,
+        lastGenerationError: null,
+      }),
+    );
+
+    await expect(
+      service.retryGeneration('some-id', 'admin'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(contentGeneratorClient.triggerFromSuggestion).not.toHaveBeenCalled();
+  });
+
+  it('throws ConflictException when retrying a non-approved suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        status: TopicSuggestionStatus.PENDING_APPROVAL,
+        lastGenerationError: 'error',
+      }),
+    );
+
+    await expect(
+      service.retryGeneration('some-id', 'admin'),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('records generation error and throws BadGatewayException when retry trigger fails', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.APPROVED,
+      lastGenerationError: 'previous',
+      generationAttemptCount: 1,
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+    contentGeneratorClient.triggerFromSuggestion.mockRejectedValueOnce(
+      new Error('network'),
+    );
+
+    await expect(
+      service.retryGeneration(suggestion.id, 'admin'),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+
+    expect(expireSuggestionsQueryBuilder.update).toHaveBeenCalledWith(
+      TopicSuggestion,
+    );
+    expect(expireSuggestionsQueryBuilder.set).toHaveBeenCalledWith(
+      expect.objectContaining({ lastGenerationError: 'network' }),
+    );
+  });
+
+  it('marks a suggestion as generated and links the post', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.APPROVED,
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+    postsQueryBuilder.getCount.mockResolvedValueOnce(1);
+
+    const result = await service.markGenerated(suggestion.id, 42);
+
+    expect(result.status).toBe(TopicSuggestionStatus.GENERATED);
+    expect(result.generatedPostId).toBe(42);
+    expect(postsQueryBuilder.where).toHaveBeenCalledWith('post.id = :id', {
+      id: 42,
+    });
+  });
+
+  it('is idempotent when markGenerated is called on already-generated suggestion', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.GENERATED,
+      generatedPostId: 42,
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+
+    const result = await service.markGenerated(suggestion.id, 42);
+
+    expect(result.status).toBe(TopicSuggestionStatus.GENERATED);
+    expect(topicSuggestionPersistenceRepository.save).not.toHaveBeenCalled();
+    expect(queryRunner.commitTransaction).toHaveBeenCalled();
+  });
+
+  it('throws ConflictException when markGenerated called on non-approved suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        status: TopicSuggestionStatus.PENDING_APPROVAL,
+      }),
+    );
+
+    await expect(service.markGenerated('id', 42)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('throws NotFoundException when markGenerated suggestion is missing', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(null);
+
+    await expect(service.markGenerated('missing', 42)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('throws NotFoundException when markGenerated post is missing', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({ status: TopicSuggestionStatus.APPROVED }),
+    );
+    postsQueryBuilder.getCount.mockResolvedValueOnce(0);
+
+    await expect(service.markGenerated('id', 999)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('markGenerationFailed sets error with stage prefix and sends notification', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.APPROVED,
+      titleUk: 'Квантова фізика',
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+
+    const result = await service.markGenerationFailed(
+      suggestion.id,
+      'Claude rewrite failed',
+      'rewrite',
+    );
+
+    expect(result.lastGenerationError).toBe('[rewrite] Claude rewrite failed');
+    expect(notificationChannel.send).toHaveBeenCalledWith(
+      NotificationLevel.ERROR,
+      expect.stringContaining('Генерація контенту з теми провалена'),
+    );
+    expect(notificationChannel.send).toHaveBeenCalledWith(
+      NotificationLevel.ERROR,
+      expect.stringContaining('Квантова фізика'),
+    );
+    expect(notificationChannel.send).toHaveBeenCalledWith(
+      NotificationLevel.ERROR,
+      expect.stringContaining('rewrite'),
+    );
+  });
+
+  it('markGenerationFailed stores raw error when no stage provided', async () => {
+    const suggestion = buildTopicSuggestion({
+      status: TopicSuggestionStatus.APPROVED,
+    });
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      suggestion,
+    );
+    topicSuggestionPersistenceRepository.save.mockImplementationOnce(
+      (saved) => Promise.resolve(saved),
+    );
+
+    const result = await service.markGenerationFailed(
+      suggestion.id,
+      'Generic failure',
+    );
+
+    expect(result.lastGenerationError).toBe('Generic failure');
+  });
+
+  it('throws ConflictException when markGenerationFailed on generated suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        status: TopicSuggestionStatus.GENERATED,
+      }),
+    );
+
+    await expect(
+      service.markGenerationFailed('id', 'oops'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(notificationChannel.send).not.toHaveBeenCalled();
+  });
+
+  it('throws ConflictException when markGenerationFailed on non-approved suggestion', async () => {
+    topicSuggestionPersistenceRepository.findOne.mockResolvedValueOnce(
+      buildTopicSuggestion({
+        status: TopicSuggestionStatus.PENDING_APPROVAL,
+      }),
+    );
+
+    await expect(
+      service.markGenerationFailed('id', 'oops'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

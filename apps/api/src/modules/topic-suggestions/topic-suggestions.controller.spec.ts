@@ -39,6 +39,8 @@ function buildSuggestion(overrides: Partial<TopicSuggestion> = {}): TopicSuggest
     approvedAt: null,
     generatedPostId: null,
     generatedPost: null,
+    lastGenerationError: null,
+    generationAttemptCount: 0,
     embedding: null,
     expiresAt: new Date('2026-04-20T08:00:00.000Z'),
     workflowRunId: null,

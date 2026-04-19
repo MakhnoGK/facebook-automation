@@ -27,6 +27,8 @@ import {
   BulkRejectSuggestionsDto,
   BulkRejectSuggestionsResponseDto,
 } from './dto/bulk-reject-suggestions.dto';
+import { MarkGeneratedDto } from './dto/mark-generated.dto';
+import { MarkGenerationFailedDto } from './dto/mark-generation-failed.dto';
 import {
   TopicReviewApiError,
   TopicReviewConfigError,
@@ -105,6 +107,64 @@ export class InternalTopicSuggestionsController {
 
       throw error;
     }
+  }
+
+  @Post(':id/mark-generated')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Mark a topic suggestion as generated with its new post id',
+    description:
+      'Internal endpoint called by n8n after content-generator creates a Post.',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Suggestion marked as generated successfully',
+    type: TopicSuggestion,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Suggestion or post not found',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Suggestion must be in approved to mark as generated',
+  })
+  async markGenerated(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: MarkGeneratedDto,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.markGenerated(id, dto.postId);
+  }
+
+  @Post(':id/mark-generation-failed')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Record a generation failure and keep the suggestion retryable',
+    description:
+      'Internal endpoint called by n8n when the content-generator workflow fails.',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Suggestion updated with generation error',
+    type: TopicSuggestion,
+  })
+  @ApiResponse({
+    status: HttpStatus.NOT_FOUND,
+    description: 'Suggestion not found',
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Suggestion is not in a retryable state',
+  })
+  async markGenerationFailed(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: MarkGenerationFailedDto,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.markGenerationFailed(
+      id,
+      dto.errorMessage,
+      dto.failedStage,
+    );
   }
 }
 
@@ -220,6 +280,32 @@ export class TopicSuggestionsController {
     @Body() _dto: ApproveSuggestionDto,
   ): Promise<TopicSuggestion> {
     return this.topicSuggestionsService.approve(id, ADMIN_ACTOR);
+  }
+
+  @Post(':id/retry-generation')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Retry content generation for an approved suggestion',
+    description:
+      'Re-triggers the content-generator webhook for suggestions stuck in approved with a generation error.',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Retry initiated successfully',
+    type: TopicSuggestion,
+  })
+  @ApiResponse({
+    status: HttpStatus.CONFLICT,
+    description: 'Suggestion has no prior failed generation to retry',
+  })
+  @ApiResponse({
+    status: HttpStatus.BAD_GATEWAY,
+    description: 'Failed to reach the content-generator webhook',
+  })
+  async retryGeneration(
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ): Promise<TopicSuggestion> {
+    return this.topicSuggestionsService.retryGeneration(id, ADMIN_ACTOR);
   }
 
   @Post(':id/reject')

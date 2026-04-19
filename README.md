@@ -7,8 +7,83 @@ A self-hosted automation system for a tech/science Facebook page.
 ## AI Topic Review
 
 - Pending topic suggestions now auto-expire hourly in the API when `expires_at` is in the past. Disable it with `TOPIC_REVIEW_CRON_ENABLED=false` if needed.
-- The admin suggestions queue is available at `/topics/queue`, including approve/reject actions. Approve currently only updates suggestion status and metadata; content generation will be wired in PR #6.
+- The admin suggestions queue is available at `/topics/queue`, including approve/reject/retry actions.
 - The admin UI for topic categories is available at `/topics/categories`.
+
+### Pipeline
+
+```
+┌──────────────┐   daily 06:00   ┌──────────────────┐   per category   ┌────────────────┐
+│   n8n cron   │ ──────────────> │  topic-reviewer  │ ───────────────> │  Claude + web  │
+└──────────────┘                 │     (n8n)        │                  │    search      │
+                                 └──────────────────┘                  └────────────────┘
+                                          │
+                                          ▼
+                        POST /api/internal/topic-suggestions/review
+                                          │
+                                          ▼
+                       ┌──────────────────────────────────┐
+                       │   topic_suggestions              │
+                       │   status = pending_approval      │
+                       └──────────────────────────────────┘
+                                          │
+                             admin approves via /topics/queue
+                                          │
+                                          ▼
+                       POST /api/topic-suggestions/:id/approve
+                                          │
+                 ┌────────────────────────┴────────────────────────┐
+                 │ 1. flip to approved + bump generationAttemptCount
+                 │ 2. call content-generator webhook (n8n)
+                 │ 3. revert + lastGenerationError on webhook failure
+                 └────────────────────────┬────────────────────────┘
+                                          ▼
+                         ┌────────────────────────────────┐
+                         │  content-generator (n8n)       │
+                         │  source: 'topic_suggestion'    │
+                         │  Claude rewrite → Post created │
+                         └────────────────────────────────┘
+                                          │
+                         success ┌────────┴────────┐ failure
+                                 ▼                 ▼
+        POST /api/internal/topic-suggestions/   POST /api/internal/topic-suggestions/
+             :id/mark-generated                      :id/mark-generation-failed
+                    { postId }                           { errorMessage, failedStage }
+                          │                                      │
+                          ▼                                      ▼
+                  status = generated              lastGenerationError set; admin
+                  generatedPostId = N             can retry via /retry-generation
+```
+
+On generation failure the suggestion stays in `approved` state with `lastGenerationError` populated. The admin UI surfaces a "Повторити генерацію" button that calls `POST /api/topic-suggestions/:id/retry-generation` to re-fire the content-generator webhook.
+
+### n8n workflow: `content-generator` (webhook branch)
+
+The existing cron-driven `content-generator` workflow was extended with a new webhook trigger at path `/webhook/content-generator`. It accepts:
+
+```json
+{
+  "source": "topic_suggestion",
+  "suggestionId": "<uuid>",
+  "titleUk": "...",
+  "summaryUk": "...",
+  "sources": [{ "url": "...", "title": "..." }],
+  "categorySlug": "...",
+  "categoryNameUk": "...",
+  "promptHints": "..."
+}
+```
+
+Authentication is via the `x-internal-api-key` header (matches `INTERNAL_API_KEY`). On success the workflow calls `mark-generated`; on failure it calls `mark-generation-failed` with `errorMessage` and `failedStage` ∈ {`rewrite`, `post_create`, `image_generate`, ...}.
+
+Required n8n env vars (in addition to the cron path's existing vars):
+
+```sh
+CONTENT_GENERATOR_WEBHOOK_URL=http://n8n:5678/webhook/content-generator
+INTERNAL_API_KEY=your-random-32-char-string-here
+```
+
+Set `CONTENT_GENERATOR_MOCK_MODE=true` on the API to bypass the HTTP call (logs only) during local development.
 
 ### n8n workflow: `topic-reviewer`
 
