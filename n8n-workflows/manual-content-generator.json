@@ -488,7 +488,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { provider: 'anthropic', model: 'claude-sonnet-4-5', operation: 'manual-research', inputTokens: Number($('Research Topic').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Research Topic').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Research Topic').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Research Topic').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "jsonBody": "={{ { provider: 'anthropic', model: 'claude-sonnet-4-5', operation: 'classify', inputTokens: Number($('Research Topic').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Research Topic').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Research Topic').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Research Topic').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
         "options": {}
       }
     },
@@ -524,7 +524,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'manual-generate', inputTokens: Number($('Generate Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Generate Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Generate Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Generate Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'rewrite', inputTokens: Number($('Generate Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Generate Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Generate Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Generate Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
         "options": {}
       }
     },
@@ -560,8 +560,38 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'manual-score', inputTokens: Number($('Score Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Score Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Score Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Score Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
+        "jsonBody": "={{ { provider: 'anthropic', model: $env.ANTHROPIC_MODEL, operation: 'score', inputTokens: Number($('Score Content').item.json.usage?.input_tokens ?? 0), outputTokens: Number($('Score Content').item.json.usage?.output_tokens ?? 0), costUsd: Number(((Number($('Score Content').item.json.usage?.input_tokens ?? 0) / 1000000) * 3.0 + (Number($('Score Content').item.json.usage?.output_tokens ?? 0) / 1000000) * 15.0).toFixed(6)), postId: $json.postId } }}",
         "options": {}
+      }
+    },
+    {
+      "id": "wait-before-generate-001",
+      "name": "Wait Before Generate",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        500
+      ],
+      "webhookId": "a1b2c3d4-e5f6-7890-abcd-111122223333",
+      "parameters": {
+        "unit": "seconds",
+        "amount": 3
+      }
+    },
+    {
+      "id": "wait-before-score-001",
+      "name": "Wait Before Score",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2580,
+        580
+      ],
+      "webhookId": "b2c3d4e5-f6a7-8901-bcde-222233334444",
+      "parameters": {
+        "unit": "seconds",
+        "amount": 3
       }
     },
     {
@@ -694,7 +724,7 @@
       "main": [
         [
           {
-            "node": "Generate Content",
+            "node": "Wait Before Generate",
             "type": "main",
             "index": 0
           }
@@ -702,6 +732,17 @@
         [
           {
             "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Generate": {
+      "main": [
+        [
+          {
+            "node": "Generate Content",
             "type": "main",
             "index": 0
           }
@@ -764,7 +805,7 @@
       "main": [
         [
           {
-            "node": "Score Content",
+            "node": "Wait Before Score",
             "type": "main",
             "index": 0
           }
@@ -772,6 +813,17 @@
         [
           {
             "node": "Prepare Failure Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Before Score": {
+      "main": [
+        [
+          {
+            "node": "Score Content",
             "type": "main",
             "index": 0
           }
