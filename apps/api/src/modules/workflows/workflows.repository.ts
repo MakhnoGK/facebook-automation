@@ -61,7 +61,11 @@ export class WorkflowRunsRepository {
     run.resumeToken = dto.resumeToken ?? run.resumeToken ?? null;
     run.startedAt = existingRun?.startedAt ?? now;
 
-    if (dto.status === WorkflowRunStatus.COMPLETED || dto.status === WorkflowRunStatus.FAILED) {
+    if (
+      dto.status === WorkflowRunStatus.COMPLETED ||
+      dto.status === WorkflowRunStatus.PARTIAL_FAILURE ||
+      dto.status === WorkflowRunStatus.FAILED
+    ) {
       run.finishedAt = existingRun?.finishedAt ?? now;
     }
 

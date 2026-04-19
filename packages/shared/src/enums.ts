@@ -62,6 +62,8 @@ export enum WorkflowRunStatus {
   RUNNING = 'running',
   /** Workflow finished without errors. */
   COMPLETED = 'completed',
+  /** Workflow finished, but one or more operations failed. */
+  PARTIAL_FAILURE = 'partial_failure',
   /** Workflow paused because a configured budget threshold was reached. */
   BUDGET_PAUSED = 'budget_paused',
   /** Workflow paused because an external/system error requires intervention. */

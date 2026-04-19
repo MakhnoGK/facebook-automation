@@ -9,6 +9,42 @@ A self-hosted automation system for a tech/science Facebook page.
 - Pending topic suggestions now auto-expire hourly in the API when `expires_at` is in the past. Disable it with `TOPIC_REVIEW_CRON_ENABLED=false` if needed.
 - The admin UI for topic categories is available at `/topics/categories`.
 
+### n8n workflow: `topic-reviewer`
+
+Import [n8n-workflows/topic-reviewer.json](/Users/hryhorii.khyzhniakov/projects/facebook-automation/n8n-workflows/topic-reviewer.json) into n8n.
+
+Purpose:
+
+- runs the morning AI topic review for every active topic category
+- calls `POST /api/internal/topic-suggestions/review` per category
+- aggregates the results, logs the workflow run and per-category operations, and sends one Telegram summary
+
+Schedule:
+
+- daily at `0 6 * * *` UTC
+
+Expected n8n environment variables:
+
+```sh
+NESTJS_API_URL=http://localhost:3001
+NESTJS_API_KEY=your-random-32-char-string-here
+APP_URL=http://localhost:5173
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+TELEGRAM_CHAT_ID=545811706
+```
+
+If you run n8n through this repository's Docker Compose, `NESTJS_API_URL`, `NESTJS_API_KEY`, and `APP_URL` are already mapped into the `n8n` container. `NESTJS_API_KEY` reuses `INTERNAL_API_KEY`, and Telegram delivery still uses plain HTTP requests with `TELEGRAM_BOT_TOKEN` plus `TELEGRAM_CHAT_ID`, so no separate n8n credentials are required.
+
+Manual test flow:
+
+1. Ensure at least two enabled topic categories exist, for example `astronomy` and `ai`.
+2. Open `topic-reviewer` in the n8n UI and click `Execute Workflow`.
+3. Verify that each enabled category triggers `POST /api/internal/topic-suggestions/review`.
+4. Verify a `workflow_runs` row is created with `workflow_name = 'topic-reviewer'`.
+5. Verify `workflow_operations` rows are created for every reviewed category, plus `category_review_failed` rows when a category fails.
+6. Verify the Telegram summary arrives with the expected totals and that new `topic_suggestions` rows are created with `status = 'pending_approval'`.
+7. To test the total-failure path, temporarily remove or invalidate the Anthropic key inside the running stack, execute the workflow again, and verify the run is marked `failed` and Telegram receives the failure alert.
+
 ### GitHub Secrets
 
 Configure the following secrets in **Settings → Secrets and variables → Actions** for your GitHub repository.

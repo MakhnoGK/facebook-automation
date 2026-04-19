@@ -134,6 +134,7 @@ export class WorkflowsService {
   private isTerminalRunStatus(status: WorkflowRunStatus): boolean {
     return (
       status === WorkflowRunStatus.COMPLETED ||
+      status === WorkflowRunStatus.PARTIAL_FAILURE ||
       status === WorkflowRunStatus.CANCELLED ||
       status === WorkflowRunStatus.FAILED
     );

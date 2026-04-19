@@ -1,0 +1,605 @@
+{
+  "id": "4f8814aa-7e73-4c23-b36b-3f77093a0f21",
+  "name": "topic-reviewer",
+  "nodes": [
+    {
+      "id": "069c90fb-19c2-4d58-9e70-ac257cf1d88c",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6d47c6ce-56e1-4e3f-8d8b-c92d0474f7dc",
+      "name": "Start Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { runId: String($execution.id), workflowName: 'topic-reviewer', status: 'running', context: { source: 'topic-reviewer', scheduledForUtc: new Date().toISOString() } } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "4aa1fb06-a5e9-4010-b49e-a790d5894976",
+      "name": "Normalize Run Start",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const source = $input.item.json ?? {};\nconst statusCode = Number(source.statusCode ?? 0);\nconst errored = Boolean(source.error) || (Number.isFinite(statusCode) && statusCode >= 400);\nconst extractMessage = (value) => {\n  if (typeof value?.message === 'string' && value.message.trim()) {\n    return value.message.trim();\n  }\n  if (typeof value?.body?.message === 'string' && value.body.message.trim()) {\n    return value.body.message.trim();\n  }\n  if (typeof value?.error?.message === 'string' && value.error.message.trim()) {\n    return value.error.message.trim();\n  }\n  return null;\n};\nreturn {\n  json: {\n    runId: String($execution.id),\n    workflowName: 'topic-reviewer',\n    workflowRunId: Number.isInteger(source.id) ? source.id : null,\n    startLogSucceeded: !errored && Number.isInteger(source.id),\n    startLogError: errored ? extractMessage(source) ?? 'Unable to create workflow run log entry' : null,\n  },\n};"
+      }
+    },
+    {
+      "id": "ae92bbcb-6c3b-4cb1-b13e-1e274f0ec4ad",
+      "name": "Fetch Active Categories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.NESTJS_API_URL }}/api/topic-categories?enabled=true&includeDeleted=false",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fd4be809-6251-4ebc-8d50-0c46c11be339",
+      "name": "Parse Categories Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const source = $input.first().json ?? {};\nconst runContext = $('Normalize Run Start').first().json;\nconst statusCode = Number(source.statusCode ?? 0);\nconst isError = Boolean(source.error) || (Number.isFinite(statusCode) && statusCode >= 400);\nconst toSnippet = (value) => {\n  if (typeof value === 'string') {\n    return value.slice(0, 1500);\n  }\n  try {\n    return JSON.stringify(value).slice(0, 1500);\n  } catch {\n    return String(value).slice(0, 1500);\n  }\n};\nconst getErrorMessage = () => {\n  if (typeof source.body?.message === 'string' && source.body.message.trim()) {\n    return source.body.message.trim();\n  }\n  if (typeof source.error?.message === 'string' && source.error.message.trim()) {\n    return source.error.message.trim();\n  }\n  if (typeof source.message === 'string' && source.message.trim()) {\n    return source.message.trim();\n  }\n  return 'Failed to fetch active topic categories';\n};\nif (isError) {\n  const errorMessage = getErrorMessage();\n  return [\n    {\n      json: {\n        route: 'workflow_failure',\n        runId: runContext.runId,\n        workflowRunId: runContext.workflowRunId,\n        finalStatus: 'failed',\n        cancelReason: `fetch_active_categories failed: ${errorMessage}`.slice(0, 4000),\n        context: {\n          source: 'topic-reviewer',\n          stage: 'fetch_active_categories',\n          executionId: String($execution.id),\n          startLogSucceeded: runContext.startLogSucceeded,\n          startLogError: runContext.startLogError,\n          totalCategories: 0,\n          successfulCategories: 0,\n          failedCategories: 0,\n          failedCategorySlugs: [],\n          totalCreated: 0,\n          totalSkipped: 0,\n          totalCost: 0,\n          totalWebSearches: 0,\n        },\n        operation: {\n          operation: 'fetch_active_categories',\n          status: 'failed',\n          errorDetails: {\n            stage: 'fetch_active_categories',\n            statusCode: Number.isFinite(statusCode) && statusCode > 0 ? statusCode : null,\n            message: errorMessage,\n            responseSnippet: toSnippet(source.body ?? source.error ?? source),\n          },\n        },\n        telegramText: `🔥 topic-reviewer workflow впав\\n\\nStage: fetch_active_categories\\nError: ${errorMessage}\\n\\nWorkflow run ID: ${runContext.workflowRunId ?? 'unknown'}`,\n      },\n    },\n  ];\n}\nconst categoriesRaw = Array.isArray(source)\n  ? source\n  : Array.isArray(source.body)\n    ? source.body\n    : Array.isArray(source.data)\n      ? source.data\n      : Array.isArray(source.body?.data)\n        ? source.body.data\n        : [];\nconst categories = categoriesRaw\n  .filter((category) => category && typeof category.id === 'string' && typeof category.slug === 'string')\n  .map((category) => ({\n    id: category.id,\n    slug: category.slug,\n    nameUk: typeof category.nameUk === 'string' ? category.nameUk : '',\n  }));\nif (categories.length === 0) {\n  return [\n    {\n      json: {\n        route: 'no_categories',\n        runId: runContext.runId,\n        workflowRunId: runContext.workflowRunId,\n        finalStatus: 'completed',\n        context: {\n          source: 'topic-reviewer',\n          executionId: String($execution.id),\n          startLogSucceeded: runContext.startLogSucceeded,\n          startLogError: runContext.startLogError,\n          totalCategories: 0,\n          successfulCategories: 0,\n          failedCategories: 0,\n          failedCategorySlugs: [],\n          totalCreated: 0,\n          totalSkipped: 0,\n          totalCost: 0,\n          totalWebSearches: 0,\n        },\n        operation: {\n          operation: 'no_active_categories',\n          status: 'completed',\n          outputSnapshot: {\n            message: 'No active categories available',\n          },\n        },\n        telegramText: 'ℹ️ Огляд тем: немає активних категорій',\n      },\n    },\n  ];\n}\nreturn [\n  {\n    json: {\n      route: 'categories_ready',\n      runId: runContext.runId,\n      workflowRunId: runContext.workflowRunId,\n      startLogSucceeded: runContext.startLogSucceeded,\n      startLogError: runContext.startLogError,\n      categories,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "7d3af9f7-735d-453f-b023-f0abff3876a5",
+      "name": "Route Categories State",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1340,
+        300
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ $json.route === 'workflow_failure' ? 0 : $json.route === 'no_categories' ? 1 : 2 }}"
+      }
+    },
+    {
+      "id": "2e9376cb-99db-4cb6-b445-c0b305e033ba",
+      "name": "Log Categories Fetch Failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        120
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $json.runId }}/operations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.operation }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0486690c-6c7a-483d-a9f1-b6ddfc2c8ad6",
+      "name": "Log No Categories Operation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1560,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $json.runId }}/operations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.operation }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "d6312329-d9e6-4991-b611-d1f6be4a44d5",
+      "name": "Expand Categories",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const source = $input.first().json;\nreturn source.categories.map((category) => ({\n  json: {\n    runId: source.runId,\n    workflowRunId: source.workflowRunId,\n    categoryId: category.id,\n    categorySlug: category.slug,\n    categoryNameUk: category.nameUk,\n  },\n}));"
+      }
+    },
+    {
+      "id": "159485df-f7a2-4e95-8ed3-22dd4fdb1ceb",
+      "name": "Split Categories",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1780,
+        520
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
+    },
+    {
+      "id": "912dcba8-ef02-4a38-a0d9-b5fd2c2a91b4",
+      "name": "Review Category",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        520
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/internal/topic-suggestions/review",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { categoryId: $json.categoryId, ...(Number.isInteger($json.workflowRunId) ? { workflowRunId: $json.workflowRunId } : {}) } }}",
+        "options": {
+          "timeout": 180000
+        }
+      }
+    },
+    {
+      "id": "f4ae18f4-fdd2-4d75-a7aa-c3cbf9969313",
+      "name": "Normalize Category Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2220,
+        520
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const category = $('Split Categories').item.json;\nconst source = $input.item.json ?? {};\nconst statusCode = Number(source.statusCode ?? 0);\nconst failed = Boolean(source.error) || (Number.isFinite(statusCode) && statusCode >= 400);\nconst toSnippet = (value) => {\n  if (typeof value === 'string') {\n    return value.slice(0, 1500);\n  }\n  try {\n    return JSON.stringify(value).slice(0, 1500);\n  } catch {\n    return String(value).slice(0, 1500);\n  }\n};\nconst getErrorMessage = () => {\n  if (typeof source.body?.message === 'string' && source.body.message.trim()) {\n    return source.body.message.trim();\n  }\n  if (typeof source.error?.message === 'string' && source.error.message.trim()) {\n    return source.error.message.trim();\n  }\n  if (typeof source.message === 'string' && source.message.trim()) {\n    return source.message.trim();\n  }\n  return `Topic review failed for category ${category.categorySlug}`;\n};\nif (failed) {\n  return {\n    json: {\n      runId: category.runId,\n      workflowRunId: category.workflowRunId,\n      categoryId: category.categoryId,\n      categorySlug: category.categorySlug,\n      success: false,\n      createdCount: 0,\n      skippedCount: 0,\n      totalCost: 0,\n      totalWebSearches: 0,\n      operation: {\n        operation: 'category_review_failed',\n        status: 'failed',\n        inputSnapshot: {\n          categoryId: category.categoryId,\n          categorySlug: category.categorySlug,\n        },\n        errorDetails: {\n          statusCode: Number.isFinite(statusCode) && statusCode > 0 ? statusCode : null,\n          message: getErrorMessage(),\n          responseSnippet: toSnippet(source.body ?? source.error ?? source),\n        },\n      },\n    },\n  };\n}\nconst createdCount = Number(source.createdCount ?? 0);\nconst skippedCount = Number(source.skippedCount ?? 0);\nconst suggestionIds = Array.isArray(source.suggestionIds) ? source.suggestionIds : [];\nconst inputTokens = Number(source.usage?.inputTokens ?? 0);\nconst outputTokens = Number(source.usage?.outputTokens ?? 0);\nconst webSearchCount = Number(source.usage?.webSearchCount ?? 0);\nconst estimatedCostUsd = Number(source.usage?.estimatedCostUsd ?? 0);\nreturn {\n  json: {\n    runId: category.runId,\n    workflowRunId: category.workflowRunId,\n    categoryId: category.categoryId,\n    categorySlug: category.categorySlug,\n    success: true,\n    createdCount,\n    skippedCount,\n    totalCost: estimatedCostUsd,\n    totalWebSearches: webSearchCount,\n    operation: {\n      operation: 'category_reviewed',\n      status: 'completed',\n      inputSnapshot: {\n        categoryId: category.categoryId,\n        categorySlug: category.categorySlug,\n      },\n      outputSnapshot: {\n        categoryId: source.categoryId,\n        categorySlug: source.categorySlug,\n        createdCount,\n        skippedCount,\n        suggestionIds,\n        usage: {\n          inputTokens,\n          outputTokens,\n          webSearchCount,\n          estimatedCostUsd,\n        },\n      },\n      costUsd: estimatedCostUsd,\n    },\n  },\n};"
+      }
+    },
+    {
+      "id": "14104255-c2bd-4a17-a645-b665afb1574a",
+      "name": "Log Category Operation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2440,
+        520
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $json.runId }}/operations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.operation }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "598a98ab-8c89-4117-8457-a750e20f0837",
+      "name": "Aggregate Review Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        720
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const runContext = $('Parse Categories Response').first().json;\nconst results = $('Normalize Category Review').all().map((item) => item.json);\nif (results.length === 0) {\n  const errorMessage = 'No category review results were produced';\n  return [\n    {\n      json: {\n        runId: runContext.runId,\n        finalStatus: 'failed',\n        cancelReason: errorMessage,\n        context: {\n          source: 'topic-reviewer',\n          stage: 'aggregate_results',\n          executionId: String($execution.id),\n          startLogSucceeded: runContext.startLogSucceeded,\n          startLogError: runContext.startLogError,\n          totalCategories: 0,\n          successfulCategories: 0,\n          failedCategories: 0,\n          failedCategorySlugs: [],\n          totalCreated: 0,\n          totalSkipped: 0,\n          totalCost: 0,\n          totalWebSearches: 0,\n        },\n        telegramText: `🔥 topic-reviewer workflow впав\\n\\nStage: aggregate_results\\nError: ${errorMessage}\\n\\nWorkflow run ID: ${runContext.workflowRunId ?? 'unknown'}`,\n      },\n    },\n  ];\n}\nlet totalCreated = 0;\nlet totalSkipped = 0;\nlet totalCost = 0;\nlet totalWebSearches = 0;\nlet successfulCategories = 0;\nlet failedCategories = 0;\nconst failedCategorySlugs = [];\nfor (const result of results) {\n  totalCreated += Number(result.createdCount ?? 0);\n  totalSkipped += Number(result.skippedCount ?? 0);\n  totalCost += Number(result.totalCost ?? 0);\n  totalWebSearches += Number(result.totalWebSearches ?? 0);\n  if (result.success) {\n    successfulCategories += 1;\n  } else {\n    failedCategories += 1;\n    failedCategorySlugs.push(result.categorySlug);\n  }\n}\nconst normalizedCost = Number(totalCost.toFixed(6));\nconst appUrlRaw = typeof $env.APP_URL === 'string' ? $env.APP_URL.trim() : '';\nconst appUrl = appUrlRaw ? appUrlRaw.replace(/\\/$/, '') : '';\n// Link to /topics/categories until /topics/queue ships in PR #5.\nconst reviewUrl = appUrl ? `${appUrl}/topics/categories` : '/topics/categories';\nlet finalStatus = 'completed';\nlet cancelReason = null;\nlet telegramText = '';\nif (failedCategories === 0) {\n  telegramText = `🔬 Ранковий огляд тем завершено\\n\\nСтворено пропозицій: ${totalCreated} у ${successfulCategories} категоріях\\nПропущено (дублі): ${totalSkipped}\\nВитрати: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\nПерегляньте категорії: ${reviewUrl}`;\n} else if (successfulCategories > 0) {\n  finalStatus = 'partial_failure';\n  const failedList = failedCategorySlugs.map((slug) => `— ${slug}`).join('\\n');\n  telegramText = `⚠️ Ранковий огляд тем: частково успішно\\n\\n✅ Успішно: ${successfulCategories} категорій, ${totalCreated} тем\\n❌ Помилки: ${failedCategories} категорій\\n${failedList}\\n\\nВитрати: $${normalizedCost.toFixed(3)}\\nWeb searches: ${totalWebSearches}\\n\\nДеталі в журналі workflow_operations.`;\n} else {\n  finalStatus = 'failed';\n  cancelReason = `All topic review categories failed: ${failedCategorySlugs.join(', ') || 'unknown'}`.slice(0, 4000);\n  telegramText = `🚨 Ранковий огляд тем провалено\\n\\nУсі ${failedCategories} категорій завершилися помилкою.\\nПеревірте доступ до Anthropic API та budget.`;\n}\nreturn [\n  {\n    json: {\n      runId: results[0].runId,\n      finalStatus,\n      cancelReason,\n      context: {\n        source: 'topic-reviewer',\n        executionId: String($execution.id),\n        startLogSucceeded: runContext.startLogSucceeded,\n        startLogError: runContext.startLogError,\n        totalCategories: results.length,\n        successfulCategories,\n        failedCategories,\n        failedCategorySlugs,\n        totalCreated,\n        totalSkipped,\n        totalCost: normalizedCost,\n        totalWebSearches,\n      },\n      telegramText,\n    },\n  },\n];"
+      }
+    },
+    {
+      "id": "59e3c9db-dba4-4e8b-ae61-c9f4a77d9068",
+      "name": "Update Final Run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        40
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.NESTJS_API_URL }}/api/workflows/runs/{{ $json.runId }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            },
+            {
+              "name": "x-internal-key",
+              "value": "={{ $env.NESTJS_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { status: $json.finalStatus, context: $json.context, ...(typeof $json.cancelReason === 'string' && $json.cancelReason.trim().length > 0 ? { cancelReason: $json.cancelReason } : {}) } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7a3eb11f-2e85-45dc-928f-0d4f0f32e99b",
+      "name": "Send Telegram Summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        200
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/sendMessage' }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { chat_id: $env.TELEGRAM_CHAT_ID, text: $json.telegramText } }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Start Run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Run": {
+      "main": [
+        [
+          {
+            "node": "Normalize Run Start",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Run Start",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Run Start": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Active Categories": {
+      "main": [
+        [
+          {
+            "node": "Parse Categories Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Parse Categories Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Categories Response": {
+      "main": [
+        [
+          {
+            "node": "Route Categories State",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Categories State": {
+      "main": [
+        [
+          {
+            "node": "Log Categories Fetch Failure",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update Final Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Telegram Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log No Categories Operation",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update Final Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Telegram Summary",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Expand Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Categories": {
+      "main": [
+        [
+          {
+            "node": "Split Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Categories": {
+      "main": [
+        [
+          {
+            "node": "Review Category",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aggregate Review Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Category": {
+      "main": [
+        [
+          {
+            "node": "Normalize Category Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize Category Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Category Review": {
+      "main": [
+        [
+          {
+            "node": "Log Category Operation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Category Operation": {
+      "main": [
+        [
+          {
+            "node": "Split Categories",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Split Categories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aggregate Review Results": {
+      "main": [
+        [
+          {
+            "node": "Update Final Run",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Telegram Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "saveManualExecutions": true,
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "pinData": {}
+}
