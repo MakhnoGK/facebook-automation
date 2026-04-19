@@ -23,10 +23,6 @@ function getQueryStatus(tab: IncidentTab): WorkflowRunStatus | undefined {
     return 'running';
   }
 
-  if (tab === 'failed') {
-    return 'failed';
-  }
-
   if (tab === 'cancelled') {
     return 'cancelled';
   }
@@ -39,6 +35,12 @@ function getVisibleRuns(tab: IncidentTab, runs: WorkflowRun[]): WorkflowRun[] {
     return runs.filter(
       (run) =>
         run.status === 'budget_paused' || run.status === 'error_paused',
+    );
+  }
+
+  if (tab === 'failed') {
+    return runs.filter(
+      (run) => run.status === 'failed' || run.status === 'partial_failure',
     );
   }
 

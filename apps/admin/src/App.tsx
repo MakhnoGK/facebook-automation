@@ -4,12 +4,14 @@ import { ApprovedPage } from '@/pages/ApprovedPage';
 import { IncidentsPage } from '@/pages/IncidentsPage';
 import { QueuePage } from '@/pages/QueuePage';
 import { RejectedPage } from '@/pages/RejectedPage';
+import { TopicCategoriesPage } from '@/pages/topics/TopicCategoriesPage';
+import { TopicQueuePage } from '@/pages/topics/TopicQueuePage';
 
-function NotFoundPage() {
+function NotFoundPage(): JSX.Element {
   return <Navigate to="/queue" replace />;
 }
 
-export function App() {
+export function App(): JSX.Element {
   return (
     <BrowserRouter>
       <Routes>
@@ -19,6 +21,9 @@ export function App() {
           <Route path="/approved" element={<ApprovedPage />} />
           <Route path="/rejected" element={<RejectedPage />} />
           <Route path="/incidents" element={<IncidentsPage />} />
+          <Route path="/topics" element={<Navigate to="/topics/queue" replace />} />
+          <Route path="/topics/queue" element={<TopicQueuePage />} />
+          <Route path="/topics/categories" element={<TopicCategoriesPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Routes>

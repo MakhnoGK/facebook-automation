@@ -1,5 +1,13 @@
-import { CheckCircle2Icon, InboxIcon, ShieldAlertIcon, XCircleIcon } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import {
+  BookOpenTextIcon,
+  CheckCircle2Icon,
+  InboxIcon,
+  ShieldAlertIcon,
+  TagsIcon,
+  TimerResetIcon,
+  XCircleIcon,
+} from 'lucide-react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useDailyApiCostsQuery } from '@/hooks/useApiUsage';
 import { usePostStatsQuery } from '@/hooks/usePosts';
 import { Badge } from '@/components/ui/badge';
@@ -26,9 +34,11 @@ function formatUsd(amount: number | undefined): string {
   return `$${amount.toFixed(2)}`;
 }
 
-export function Sidebar({ className }: SidebarProps) {
+export function Sidebar({ className }: SidebarProps): JSX.Element {
+  const location = useLocation();
   const { data: stats } = usePostStatsQuery();
   const { data: apiCosts } = useDailyApiCostsQuery();
+  const isTopicReviewActive = location.pathname.startsWith('/topics');
 
   const navItems: SidebarNavItem[] = [
     {
@@ -64,7 +74,7 @@ export function Sidebar({ className }: SidebarProps) {
         <Separator className="mt-4" />
       </div>
 
-      <nav className="space-y-1 px-3">
+      <nav className="flex flex-col gap-1 px-3">
         {navItems.map((item) => {
           const Icon = item.icon;
 
@@ -97,6 +107,58 @@ export function Sidebar({ className }: SidebarProps) {
           );
         })}
       </nav>
+
+      <div className="px-3 pt-4">
+        <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Огляд тем
+        </p>
+        <div className="flex flex-col gap-1">
+          <NavLink to="/topics">
+            {() => (
+              <Button
+                variant="ghost"
+                className={cn(
+                  'h-9 w-full justify-start px-3 text-sm text-foreground transition-colors duration-150',
+                  isTopicReviewActive && 'bg-muted font-medium',
+                )}
+              >
+                <BookOpenTextIcon className="size-4" />
+                <span>Огляд тем</span>
+              </Button>
+            )}
+          </NavLink>
+
+          <NavLink to="/topics/queue">
+            {({ isActive }) => (
+              <Button
+                variant="ghost"
+                className={cn(
+                  'h-8 w-full justify-start px-3 pl-9 text-sm text-muted-foreground transition-colors duration-150',
+                  isActive && 'bg-muted text-foreground',
+                )}
+              >
+                <TimerResetIcon className="size-4" />
+                <span>Черга тем</span>
+              </Button>
+            )}
+          </NavLink>
+
+          <NavLink to="/topics/categories">
+            {({ isActive }) => (
+              <Button
+                variant="ghost"
+                className={cn(
+                  'h-8 w-full justify-start px-3 pl-9 text-sm text-muted-foreground transition-colors duration-150',
+                  isActive && 'bg-muted text-foreground',
+                )}
+              >
+                <TagsIcon className="size-4" />
+                <span>Категорії</span>
+              </Button>
+            )}
+          </NavLink>
+        </div>
+      </div>
 
       <div className="mt-auto p-6">
         <Separator className="mb-4" />

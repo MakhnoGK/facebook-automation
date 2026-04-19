@@ -2,18 +2,26 @@ import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { StatsBar } from '@/components/posts/StatsBar';
 import { usePostStatsQuery } from '@/hooks/usePosts';
+import { cn } from '@/lib/utils';
 
 const PAGE_TITLES: Record<string, string> = {
   '/queue': 'Queue',
   '/approved': 'Approved',
   '/rejected': 'Rejected',
   '/incidents': 'Incidents',
+  '/topics/queue': 'Черга тем',
+  '/topics/categories': 'Огляд тем',
 };
 
-export function AppLayout() {
+export function AppLayout(): JSX.Element {
   const location = useLocation();
-  const pageTitle = PAGE_TITLES[location.pathname] ?? 'Moderation';
+  const pageTitle =
+    PAGE_TITLES[location.pathname] ??
+    (location.pathname.startsWith('/topics') ? 'Огляд тем' : 'Moderation');
   const { data: stats, isLoading } = usePostStatsQuery();
+  const mainContentWidth = location.pathname.startsWith('/topics')
+    ? 'max-w-7xl'
+    : 'max-w-4xl';
 
   return (
     <div className="h-screen bg-muted/20">
@@ -35,7 +43,7 @@ export function AppLayout() {
           </header>
 
           <main className="flex-1">
-            <div className="mx-auto max-w-4xl px-6 py-6">
+            <div className={cn('mx-auto px-6 py-6', mainContentWidth)}>
               <Outlet />
             </div>
           </main>

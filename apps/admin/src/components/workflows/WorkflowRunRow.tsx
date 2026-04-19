@@ -12,6 +12,7 @@ interface WorkflowRunRowProps {
 const STATUS_BADGE_CLASS: Record<WorkflowRunStatus, string> = {
   running: 'bg-blue-100 text-blue-800',
   completed: 'bg-green-100 text-green-800',
+  partial_failure: 'bg-amber-100 text-amber-800',
   budget_paused: 'bg-yellow-100 text-yellow-800',
   error_paused: 'bg-yellow-100 text-yellow-800',
   failed: 'bg-red-100 text-red-800',
@@ -21,6 +22,7 @@ const STATUS_BADGE_CLASS: Record<WorkflowRunStatus, string> = {
 const STATUS_LABEL: Record<WorkflowRunStatus, string> = {
   running: 'Running',
   completed: 'Completed',
+  partial_failure: 'Partial failure',
   budget_paused: 'Budget paused',
   error_paused: 'Error paused',
   failed: 'Failed',

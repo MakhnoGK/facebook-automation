@@ -1,6 +1,7 @@
 export type WorkflowRunStatus =
   | 'running'
   | 'completed'
+  | 'partial_failure'
   | 'budget_paused'
   | 'error_paused'
   | 'failed'
