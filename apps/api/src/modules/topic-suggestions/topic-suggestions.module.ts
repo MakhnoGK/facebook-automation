@@ -1,13 +1,23 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
 import { PostEntity } from '../posts/entities/post.entity';
+import { TopicCategoriesModule } from '../topic-categories/topic-categories.module';
 import { TopicCategory } from '../topic-categories/entities/topic-category.entity';
 import { WorkflowRunEntity } from '../workflows/entities/workflow-run.entity';
 import { TopicSuggestion } from './entities/topic-suggestion.entity';
+import { TOPIC_REVIEWER_TOKEN } from './interfaces/topic-reviewer.tokens';
+import { ClaudeTopicReviewer } from './providers/claude-topic-reviewer.provider';
+import {
+  InternalTopicSuggestionsController,
+  TopicSuggestionsController,
+} from './topic-suggestions.controller';
 import { TopicSuggestionsRepository } from './topic-suggestions.repository';
+import { TopicSuggestionsService } from './topic-suggestions.service';
 
 @Module({
   imports: [
+    TopicCategoriesModule,
     TypeOrmModule.forFeature([
       TopicSuggestion,
       TopicCategory,
@@ -15,7 +25,17 @@ import { TopicSuggestionsRepository } from './topic-suggestions.repository';
       WorkflowRunEntity,
     ]),
   ],
-  providers: [TopicSuggestionsRepository],
-  exports: [TopicSuggestionsRepository],
+  controllers: [InternalTopicSuggestionsController, TopicSuggestionsController],
+  providers: [
+    TopicSuggestionsRepository,
+    TopicSuggestionsService,
+    ClaudeTopicReviewer,
+    InternalApiKeyGuard,
+    {
+      provide: TOPIC_REVIEWER_TOKEN,
+      useClass: ClaudeTopicReviewer,
+    },
+  ],
+  exports: [TopicSuggestionsRepository, TopicSuggestionsService, TOPIC_REVIEWER_TOKEN],
 })
 export class TopicSuggestionsModule {}

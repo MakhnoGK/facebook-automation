@@ -4,6 +4,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import Joi from 'joi';
 import { resolve } from 'node:path';
+import type { AnthropicConfig } from './config/anthropic.config';
+import { anthropicConfig } from './config/anthropic.config';
 import { appConfig } from './config/app.config';
 import { facebookConfig } from './config/app.config';
 import { notificationsConfig } from './config/app.config';
@@ -42,6 +44,7 @@ const repoRoot = resolve(process.cwd(), '../..');
         notificationsConfig,
         databaseConfig,
         topicReviewConfig,
+        anthropicConfig,
       ],
       envFilePath: [
         resolve(repoRoot, '.env.local'),
@@ -85,6 +88,8 @@ const repoRoot = resolve(process.cwd(), '../..');
         FACEBOOK_ACCESS_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_CHAT_ID: Joi.string().allow('').optional(),
+        ANTHROPIC_API_KEY: Joi.string().allow('').default(''),
+        ANTHROPIC_MODEL: Joi.string().default('claude-sonnet-4-5'),
         ANTHROPIC_WEB_SEARCH_ENABLED: Joi.boolean().default(true),
         TOPIC_REVIEW_LOOKBACK_HOURS: Joi.number()
           .integer()
@@ -112,6 +117,7 @@ const repoRoot = resolve(process.cwd(), '../..');
             notifications: NotificationsConfig;
             database: DatabaseConfig;
             topicReview: TopicReviewConfig;
+            anthropic: AnthropicConfig;
           },
           true
         >,

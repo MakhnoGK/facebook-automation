@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PostStatus } from '@facebook-automation/shared';
 import { PostEntity } from '../posts/entities/post.entity';
+import { ListSuggestionsDto } from './dto/list-suggestions.dto';
 import { TopicSuggestion } from './entities/topic-suggestion.entity';
 
 @Injectable()
@@ -31,12 +32,36 @@ export class TopicSuggestionsRepository {
     });
   }
 
-  async findAll(): Promise<TopicSuggestion[]> {
-    return this.topicSuggestionRepository.find({
-      order: {
-        createdAt: 'DESC',
-      },
-    });
+  async findAll(
+    filters: ListSuggestionsDto,
+  ): Promise<{ items: TopicSuggestion[]; total: number }> {
+    const page = filters.page ?? 1;
+    const limit = filters.limit ?? 20;
+    const query = this.topicSuggestionRepository
+      .createQueryBuilder('topicSuggestion')
+      .leftJoinAndSelect('topicSuggestion.category', 'category')
+      .orderBy('topicSuggestion.created_at', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    if (filters.categoryId !== undefined) {
+      query.andWhere('topicSuggestion.category_id = :categoryId', {
+        categoryId: filters.categoryId,
+      });
+    }
+
+    if (filters.status !== undefined) {
+      query.andWhere('topicSuggestion.status = :status', {
+        status: filters.status,
+      });
+    }
+
+    const [items, total] = await query.getManyAndCount();
+
+    return {
+      items,
+      total,
+    };
   }
 
   async findRecentTitles(days: number): Promise<string[]> {
