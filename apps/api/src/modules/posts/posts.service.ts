@@ -25,6 +25,7 @@ import { UpdateInternalPostDto } from './dto/update-internal-post.dto';
 import { UpdatePostDto } from './dto/update-post.dto';
 import { UpdatePostScoreDto } from './dto/update-post-score.dto';
 import type { PostImageEntity } from './entities/post-image.entity';
+import { PostContentVersionCreatedBy } from './entities/post-content-version.entity';
 import { ActivePostVersionNotFoundException } from './exceptions/active-post-version-not-found.exception';
 import { InvalidPostImageException } from './exceptions/invalid-post-image.exception';
 import { InvalidPostStatusException } from './exceptions/invalid-post-status.exception';
@@ -233,7 +234,11 @@ export class PostsService {
   }
 
   async updatePost(id: number, dto: UpdatePostDto): Promise<PostEntity> {
-    const post = await this.findById(id);
+    const post = await this.postsRepository.findById(id);
+
+    if (!post) {
+      throw new PostNotFoundException(id);
+    }
 
     if (post.status === PostStatus.PUBLISHED) {
       throw new InvalidPostStatusException(
@@ -241,19 +246,47 @@ export class PostsService {
       );
     }
 
-    if (dto.generatedText !== undefined) {
-      post.generatedText = dto.generatedText;
-    }
+    const activeVersion = await this.postVersionsService.findActive(id);
+    const nextGeneratedText =
+      dto.generatedText ?? activeVersion?.textContent ?? post.generatedText;
+    const nextImagePrompt =
+      dto.imagePrompt !== undefined
+        ? dto.imagePrompt
+        : activeVersion?.imagePrompt ?? post.imagePrompt;
+    const shouldCreateContentVersion =
+      dto.generatedText !== undefined || dto.imagePrompt !== undefined;
 
-    if (dto.imagePrompt !== undefined) {
-      post.imagePrompt = dto.imagePrompt;
+    if (shouldCreateContentVersion && nextGeneratedText !== null) {
+      const isChangedFromActive =
+        nextGeneratedText !== (activeVersion?.textContent ?? post.generatedText) ||
+        nextImagePrompt !== (activeVersion?.imagePrompt ?? post.imagePrompt);
+
+      if (isChangedFromActive) {
+        await this.postVersionsService.create(id, {
+          textContent: nextGeneratedText,
+          ...(nextImagePrompt !== null ? { imagePrompt: nextImagePrompt } : {}),
+          ...(activeVersion?.score !== null && activeVersion?.score !== undefined
+            ? { score: activeVersion.score }
+            : {}),
+          ...(activeVersion?.scorerSuggestions !== null &&
+          activeVersion?.scorerSuggestions !== undefined
+            ? { scorerSuggestions: activeVersion.scorerSuggestions }
+            : {}),
+          createdBy: PostContentVersionCreatedBy.MANUAL_REGENERATION,
+        });
+      }
     }
 
     if (dto.scheduledAt !== undefined) {
       post.scheduledAt = new Date(dto.scheduledAt);
     }
 
-    return this.postsRepository.save(post);
+    const savedPost =
+      dto.scheduledAt !== undefined
+        ? await this.postsRepository.save(post)
+        : post;
+
+    return this.hydratePostForRead(savedPost);
   }
 
   async updateInternalPost(
@@ -604,7 +637,7 @@ export class PostsService {
       score.dimensions !== null &&
       !Array.isArray(score.dimensions)
     ) {
-      parsed.dimensions = score.dimensions as JsonObject;
+      parsed.dimensions = score.dimensions;
     }
 
     if (typeof score.reasoning === 'string') {
