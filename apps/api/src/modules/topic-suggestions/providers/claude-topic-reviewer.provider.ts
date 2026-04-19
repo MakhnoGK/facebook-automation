@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APIError, Anthropic } from '@anthropic-ai/sdk';
 import type { Message } from '@anthropic-ai/sdk/resources/messages/messages';
@@ -154,6 +154,7 @@ export class ClaudeTopicReviewer implements ITopicReviewer {
       },
       true
     >,
+    @Optional()
     client?: AnthropicClient,
   ) {
     this.anthropicConfig = this.configService.get('anthropic', { infer: true });

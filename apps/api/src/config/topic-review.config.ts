@@ -5,6 +5,7 @@ export interface TopicReviewConfig {
   lookbackHours: number;
   suggestionTtlHours: number;
   cronExpression: string;
+  cronEnabled: boolean;
 }
 
 const parseIntegerWithDefault = (
@@ -33,5 +34,6 @@ export const topicReviewConfig = registerAs(
       48,
     ),
     cronExpression: process.env['TOPIC_REVIEW_CRON'] ?? '0 6 * * *',
+    cronEnabled: process.env['TOPIC_REVIEW_CRON_ENABLED'] !== 'false',
   }),
 );

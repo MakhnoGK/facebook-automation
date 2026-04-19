@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import type { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import Joi from 'joi';
@@ -102,11 +103,13 @@ const repoRoot = resolve(process.cwd(), '../..');
           .max(336)
           .default(48),
         TOPIC_REVIEW_CRON: Joi.string().min(1).default('0 6 * * *'),
+        TOPIC_REVIEW_CRON_ENABLED: Joi.boolean().default(true),
       }),
       validationOptions: {
         abortEarly: false,
       },
     }),
+    ScheduleModule.forRoot(),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (

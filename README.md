@@ -4,6 +4,11 @@ A self-hosted automation system for a tech/science Facebook page.
 
 ## Setup
 
+## AI Topic Review
+
+- Pending topic suggestions now auto-expire hourly in the API when `expires_at` is in the past. Disable it with `TOPIC_REVIEW_CRON_ENABLED=false` if needed.
+- The admin UI for topic categories is available at `/topics/categories`.
+
 ### GitHub Secrets
 
 Configure the following secrets in **Settings → Secrets and variables → Actions** for your GitHub repository.

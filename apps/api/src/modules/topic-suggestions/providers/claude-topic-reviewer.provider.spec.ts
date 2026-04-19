@@ -59,6 +59,7 @@ const buildConfigServiceMock = (
       lookbackHours: 48,
       suggestionTtlHours: 48,
       cronExpression: '0 6 * * *',
+      cronEnabled: true,
     },
     ...overrides,
   };
@@ -389,6 +390,7 @@ describe('ClaudeTopicReviewer', () => {
         lookbackHours: 48,
         suggestionTtlHours: 48,
         cronExpression: '0 6 * * *',
+        cronEnabled: true,
       },
     });
 

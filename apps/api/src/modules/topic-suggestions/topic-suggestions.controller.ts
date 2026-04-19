@@ -16,7 +16,9 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
+import { ExpireStaleSuggestionsResponseDto } from './dto/expire-stale-suggestions-response.dto';
 import {
   TopicReviewApiError,
   TopicReviewConfigError,
@@ -98,12 +100,12 @@ export class InternalTopicSuggestionsController {
 
 @ApiTags('topic-suggestions')
 @ApiHeader({
-  name: 'x-internal-key',
+  name: 'x-api-key',
   required: true,
-  description: 'Internal API key',
+  description: 'Admin API key',
 })
 @Controller('topic-suggestions')
-@UseGuards(InternalApiKeyGuard)
+@UseGuards(ApiKeyGuard)
 export class TopicSuggestionsController {
   constructor(
     private readonly topicSuggestionsService: TopicSuggestionsService,
@@ -112,8 +114,7 @@ export class TopicSuggestionsController {
   @Get()
   @ApiOperation({
     summary: 'List topic suggestions',
-    description:
-      'Protected with the internal key for now. TODO: replace with admin guard in PR #5.',
+    description: 'Protected with the admin API key.',
   })
   @ApiResponse({
     status: HttpStatus.OK,
@@ -130,5 +131,26 @@ export class TopicSuggestionsController {
     @Query() filters: ListSuggestionsDto,
   ): Promise<FindTopicSuggestionsResponseDto> {
     return this.topicSuggestionsService.findAll(filters);
+  }
+
+  @Post('expire-stale')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Expire stale pending topic suggestions',
+    description:
+      'Marks pending suggestions as expired when their TTL has passed.',
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: 'Stale suggestions expired successfully',
+    type: ExpireStaleSuggestionsResponseDto,
+    schema: {
+      example: {
+        expiredCount: 2,
+      },
+    },
+  })
+  async expireStale(): Promise<ExpireStaleSuggestionsResponseDto> {
+    return this.topicSuggestionsService.expireStaleSuggestions();
   }
 }

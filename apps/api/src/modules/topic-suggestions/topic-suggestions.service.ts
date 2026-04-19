@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, QueryFailedError } from 'typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
 import { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
+import { ExpireStaleSuggestionsResponseDto } from './dto/expire-stale-suggestions-response.dto';
 import { ListSuggestionsDto } from './dto/list-suggestions.dto';
 import { TopicSuggestion, TopicSuggestionStatus } from './entities/topic-suggestion.entity';
 import type {
@@ -161,6 +162,33 @@ export class TopicSuggestionsService {
     filters: ListSuggestionsDto,
   ): Promise<{ items: TopicSuggestion[]; total: number }> {
     return this.topicSuggestionsRepository.findAll(filters);
+  }
+
+  async expireStaleSuggestions(): Promise<ExpireStaleSuggestionsResponseDto> {
+    const result = await this.dataSource
+      .createQueryBuilder()
+      .update(TopicSuggestion)
+      .set({
+        status: TopicSuggestionStatus.EXPIRED,
+        rejectedBy: 'system',
+        rejectionReason: 'Auto-expired after TTL',
+        updatedAt: () => 'NOW()',
+      })
+      .where('status = :status', {
+        status: TopicSuggestionStatus.PENDING_APPROVAL,
+      })
+      .andWhere('expires_at < NOW()')
+      .execute();
+
+    const expiredCount = result.affected ?? 0;
+
+    if (expiredCount > 0) {
+      this.logger.log(`Expired ${expiredCount} stale topic suggestions`);
+    } else {
+      this.logger.debug('No stale topic suggestions to expire');
+    }
+
+    return { expiredCount };
   }
 
   private buildTopicSuggestionPayload(

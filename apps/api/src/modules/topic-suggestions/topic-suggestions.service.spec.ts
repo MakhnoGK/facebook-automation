@@ -1,12 +1,14 @@
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { QueryFailedError } from 'typeorm';
 import type { DataSource } from 'typeorm';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
 import type { TopicCategory } from '../topic-categories/entities/topic-category.entity';
 import type { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
-import type { TopicSuggestion } from './entities/topic-suggestion.entity';
-import { TopicSuggestionStatus } from './entities/topic-suggestion.entity';
+import {
+  TopicSuggestion,
+  TopicSuggestionStatus,
+} from './entities/topic-suggestion.entity';
 import type {
   ITopicReviewer,
   ReviewTopicsResult,
@@ -50,6 +52,17 @@ type QueryRunnerMock = {
   manager: {
     getRepository: jest.Mock<TopicSuggestionPersistenceRepositoryMock, [typeof TopicSuggestion]>;
   };
+};
+
+type ExpireSuggestionsQueryBuilderMock = {
+  update: jest.Mock<ExpireSuggestionsQueryBuilderMock, [typeof TopicSuggestion]>;
+  set: jest.Mock<ExpireSuggestionsQueryBuilderMock, [Record<string, unknown>]>;
+  where: jest.Mock<
+    ExpireSuggestionsQueryBuilderMock,
+    [string, Record<string, unknown>]
+  >;
+  andWhere: jest.Mock<ExpireSuggestionsQueryBuilderMock, [string]>;
+  execute: jest.Mock<Promise<{ affected?: number }>, []>;
 };
 
 const buildTopicCategory = (
@@ -123,6 +136,7 @@ describe('TopicSuggestionsService', () => {
   let topicReviewer: TopicReviewerMock;
   let topicSuggestionPersistenceRepository: TopicSuggestionPersistenceRepositoryMock;
   let queryRunner: QueryRunnerMock;
+  let expireSuggestionsQueryBuilder: ExpireSuggestionsQueryBuilderMock;
   let dataSource: DataSource;
 
   beforeEach(() => {
@@ -132,6 +146,7 @@ describe('TopicSuggestionsService', () => {
         lookbackHours: 48,
         suggestionTtlHours: 48,
         cronExpression: '0 6 * * *',
+        cronEnabled: true,
       })),
     };
     topicCategoriesRepository = {
@@ -164,8 +179,28 @@ describe('TopicSuggestionsService', () => {
         ),
       },
     };
+    expireSuggestionsQueryBuilder = {
+      update: jest.fn<ExpireSuggestionsQueryBuilderMock, [typeof TopicSuggestion]>(
+        (_entity: typeof TopicSuggestion) => expireSuggestionsQueryBuilder,
+      ),
+      set: jest.fn<ExpireSuggestionsQueryBuilderMock, [Record<string, unknown>]>(
+        (_payload: Record<string, unknown>) => expireSuggestionsQueryBuilder,
+      ),
+      where: jest.fn<
+        ExpireSuggestionsQueryBuilderMock,
+        [string, Record<string, unknown>]
+      >(
+        (_condition: string, _params: Record<string, unknown>) =>
+          expireSuggestionsQueryBuilder,
+      ),
+      andWhere: jest.fn<ExpireSuggestionsQueryBuilderMock, [string]>(
+        (_condition: string) => expireSuggestionsQueryBuilder,
+      ),
+      execute: jest.fn(() => Promise.resolve({ affected: 0 })),
+    };
     dataSource = {
       createQueryRunner: jest.fn(() => queryRunner),
+      createQueryBuilder: jest.fn(() => expireSuggestionsQueryBuilder),
     } as unknown as DataSource;
 
     service = new TopicSuggestionsService(
@@ -184,6 +219,7 @@ describe('TopicSuggestionsService', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it('runs review, saves returned suggestions, and returns counts', async () => {
@@ -320,5 +356,61 @@ describe('TopicSuggestionsService', () => {
         workflowRunId: null,
       }),
     );
+  });
+
+  it('expires stale pending suggestions and returns affected count', async () => {
+    const loggerLogSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+
+    expireSuggestionsQueryBuilder.execute.mockResolvedValueOnce({
+      affected: 3,
+    });
+
+    const result = await service.expireStaleSuggestions();
+
+    expect(expireSuggestionsQueryBuilder.update).toHaveBeenCalledWith(
+      TopicSuggestion,
+    );
+    expect(expireSuggestionsQueryBuilder.set).toHaveBeenCalledWith({
+      status: TopicSuggestionStatus.EXPIRED,
+      rejectedBy: 'system',
+      rejectionReason: 'Auto-expired after TTL',
+      updatedAt: expect.any(Function),
+    });
+    expect(expireSuggestionsQueryBuilder.where).toHaveBeenCalledWith(
+      'status = :status',
+      {
+        status: TopicSuggestionStatus.PENDING_APPROVAL,
+      },
+    );
+    expect(expireSuggestionsQueryBuilder.andWhere).toHaveBeenCalledWith(
+      'expires_at < NOW()',
+    );
+    expect(result).toEqual({ expiredCount: 3 });
+    expect(loggerLogSpy).toHaveBeenCalledWith(
+      'Expired 3 stale topic suggestions',
+    );
+  });
+
+  it('returns zero when no stale suggestions match', async () => {
+    const loggerDebugSpy = jest
+      .spyOn(Logger.prototype, 'debug')
+      .mockImplementation(() => undefined);
+    const loggerLogSpy = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+
+    expireSuggestionsQueryBuilder.execute.mockResolvedValueOnce({
+      affected: 0,
+    });
+
+    const result = await service.expireStaleSuggestions();
+
+    expect(result).toEqual({ expiredCount: 0 });
+    expect(loggerDebugSpy).toHaveBeenCalledWith(
+      'No stale topic suggestions to expire',
+    );
+    expect(loggerLogSpy).not.toHaveBeenCalled();
   });
 });
