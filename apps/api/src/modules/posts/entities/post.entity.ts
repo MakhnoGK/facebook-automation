@@ -46,6 +46,9 @@ export class PostEntity {
   @Column({ name: 'source_title', type: 'varchar' })
   sourceTitle!: string;
 
+  @Column({ name: 'source_suggestion_id', type: 'uuid', nullable: true })
+  sourceSuggestionId: string | null = null;
+
   @Column({
     name: 'source_name',
     type: 'enum',

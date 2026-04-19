@@ -14,6 +14,8 @@ import type {
 } from './config/app.config';
 import type { DatabaseConfig } from './config/database.config';
 import { databaseConfig } from './config/database.config';
+import type { TopicReviewConfig } from './config/topic-review.config';
+import { topicReviewConfig } from './config/topic-review.config';
 import { createDatabaseOptions } from './database/database-options';
 import { AiModule } from './modules/ai/ai.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
@@ -24,6 +26,8 @@ import { FacebookModule } from './modules/facebook/facebook.module';
 import { NewsCollectorModule } from './modules/news-collector/news-collector.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PostsModule } from './modules/posts/posts.module';
+import { TopicCategoriesModule } from './modules/topic-categories/topic-categories.module';
+import { TopicSuggestionsModule } from './modules/topic-suggestions/topic-suggestions.module';
 import { WorkflowsModule } from './modules/workflows/workflows.module';
 
 const repoRoot = resolve(process.cwd(), '../..');
@@ -32,7 +36,13 @@ const repoRoot = resolve(process.cwd(), '../..');
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, facebookConfig, notificationsConfig, databaseConfig],
+      load: [
+        appConfig,
+        facebookConfig,
+        notificationsConfig,
+        databaseConfig,
+        topicReviewConfig,
+      ],
       envFilePath: [
         resolve(repoRoot, '.env.local'),
         resolve(repoRoot, '.env.prod'),
@@ -75,6 +85,18 @@ const repoRoot = resolve(process.cwd(), '../..');
         FACEBOOK_ACCESS_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_BOT_TOKEN: Joi.string().allow('').optional(),
         TELEGRAM_CHAT_ID: Joi.string().allow('').optional(),
+        ANTHROPIC_WEB_SEARCH_ENABLED: Joi.boolean().default(true),
+        TOPIC_REVIEW_LOOKBACK_HOURS: Joi.number()
+          .integer()
+          .min(1)
+          .max(168)
+          .default(48),
+        TOPIC_SUGGESTION_TTL_HOURS: Joi.number()
+          .integer()
+          .min(1)
+          .max(336)
+          .default(48),
+        TOPIC_REVIEW_CRON: Joi.string().min(1).default('0 6 * * *'),
       }),
       validationOptions: {
         abortEarly: false,
@@ -89,6 +111,7 @@ const repoRoot = resolve(process.cwd(), '../..');
             facebook: FacebookConfig;
             notifications: NotificationsConfig;
             database: DatabaseConfig;
+            topicReview: TopicReviewConfig;
           },
           true
         >,
@@ -109,6 +132,8 @@ const repoRoot = resolve(process.cwd(), '../..');
     AiModule,
     NotificationsModule,
     NewsCollectorModule,
+    TopicCategoriesModule,
+    TopicSuggestionsModule,
   ],
 })
 export class AppModule {}

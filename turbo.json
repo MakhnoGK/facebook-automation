@@ -7,7 +7,9 @@
     "POSTGRES_*",
     "JWT_*",
     "ANTHROPIC_API_KEY",
+    "ANTHROPIC_WEB_SEARCH_ENABLED",
     "OPENAI_API_KEY",
+    "TOPIC_*",
     "FACEBOOK_*",
     "TELEGRAM_*",
     "N8N_*",
@@ -30,6 +32,10 @@
     },
     "typecheck": {
       "dependsOn": ["^typecheck", "^build"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
       "outputs": []
     },
     "clean": {
