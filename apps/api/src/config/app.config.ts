@@ -3,6 +3,7 @@ import { registerAs } from '@nestjs/config';
 export interface AppConfig {
   readonly port: number;
   appUrl: string;
+  adminUrl: string;
   nodeEnv: string;
   jwtSecret: string;
   jwtExpiresIn: string;
@@ -28,6 +29,7 @@ export const appConfig = registerAs('app', (): AppConfig => {
 
   return {
     appUrl: process.env['APP_URL'] ?? `http://localhost:${port}`,
+    adminUrl: process.env['ADMIN_URL'] ?? 'http://localhost:5173',
     nodeEnv: process.env['NODE_ENV'] ?? 'development',
     port,
     jwtSecret: process.env['JWT_SECRET'] ?? '',

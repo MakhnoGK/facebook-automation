@@ -15,6 +15,33 @@ services:
       timeout: 5s
       retries: 5
 
+  redis:
+    image: redis:7-alpine
+    ports:
+      - '6379:6379'
+    command:
+      - sh
+      - -c
+      - >
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          redis-server --requirepass "$$REDIS_PASSWORD";
+        else
+          redis-server;
+        fi
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    volumes:
+      - redis_local_data:/data
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'if [ -n "$$REDIS_PASSWORD" ]; then redis-cli -a "$$REDIS_PASSWORD" ping; else redis-cli ping; fi',
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   api:
     image: facebook-automation-api:local
     build:
@@ -33,6 +60,11 @@ services:
       DATABASE_USER: ${POSTGRES_USER}
       DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
       DATABASE_NAME: ${POSTGRES_DB}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      JOB_TIMEOUT_MS: ${JOB_TIMEOUT_MS:-3600000}
+      METRICS_ENABLED: ${METRICS_ENABLED:-true}
+      METRICS_PORT: ${METRICS_PORT:-9090}
       N8N_WEBHOOK_URL: http://n8n:5678
       CONTENT_GENERATOR_WEBHOOK_URL: http://n8n:5678/webhook/content-generator
     volumes:
@@ -45,6 +77,8 @@ services:
       - shared_node_modules:/workspace/packages/shared/node_modules
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
 
   admin:
@@ -103,6 +137,7 @@ services:
 
 volumes:
   postgres_local_data:
+  redis_local_data:
   n8n_local_data:
   pnpm_store:
   workspace_node_modules:
