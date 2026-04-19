@@ -23,6 +23,8 @@ import type { DatabaseConfig } from './config/database.config';
 import { databaseConfig } from './config/database.config';
 import type { MetricsConfig } from './config/metrics.config';
 import { metricsConfig } from './config/metrics.config';
+import type { OpenAiConfig } from './config/openai.config';
+import { openAiConfig } from './config/openai.config';
 import type { QueueConfig } from './config/queue.config';
 import { queueConfig } from './config/queue.config';
 import type { TopicReviewConfig } from './config/topic-review.config';
@@ -62,6 +64,7 @@ const repoRoot = resolve(process.cwd(), '../..');
         queueConfig,
         metricsConfig,
         budgetConfig,
+        openAiConfig,
       ],
       envFilePath: [
         resolve(repoRoot, '.env.local'),
@@ -116,6 +119,9 @@ const repoRoot = resolve(process.cwd(), '../..');
         ANTHROPIC_DAILY_BUDGET_USD: Joi.number().min(0).default(1),
         OPENAI_DAILY_BUDGET_USD: Joi.number().min(0).default(2),
         ANTHROPIC_WEB_SEARCH_ENABLED: Joi.boolean().default(true),
+        OPENAI_API_KEY: Joi.string().allow('').default(''),
+        OPENAI_IMAGE_MODEL: Joi.string().min(1).default('gpt-image-1'),
+        OPENAI_IMAGE_GENERATION_COST_USD: Joi.number().min(0).default(0.034),
         TOPIC_REVIEW_LOOKBACK_HOURS: Joi.number()
           .integer()
           .min(1)
@@ -161,6 +167,7 @@ const repoRoot = resolve(process.cwd(), '../..');
             queue: QueueConfig;
             metrics: MetricsConfig;
             budget: BudgetConfig;
+            openai: OpenAiConfig;
           },
           true
         >,

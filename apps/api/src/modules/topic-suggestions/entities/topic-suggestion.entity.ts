@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { PostEntity } from '../../posts/entities/post.entity';
+import { JobRunEntity } from '../../jobs/entities/job-run.entity';
 import { TopicCategory } from '../../topic-categories/entities/topic-category.entity';
 import { WorkflowRunEntity } from '../../workflows/entities/workflow-run.entity';
 
@@ -107,6 +108,16 @@ export class TopicSuggestion {
   })
   @JoinColumn({ name: 'workflow_run_id' })
   workflowRun: WorkflowRunEntity | null = null;
+
+  @Column({ name: 'job_run_id', type: 'uuid', nullable: true })
+  jobRunId?: string | null = null;
+
+  @ManyToOne(() => JobRunEntity, {
+    nullable: true,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'job_run_id' })
+  jobRun?: JobRunEntity | null = null;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

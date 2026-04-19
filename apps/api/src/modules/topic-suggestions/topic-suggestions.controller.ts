@@ -91,7 +91,9 @@ export class InternalTopicSuggestionsController {
     try {
       return await this.topicSuggestionsService.runReviewForCategory(
         dto.categoryId,
-        dto.workflowRunId,
+        dto.workflowRunId === undefined
+          ? undefined
+          : { workflowRunId: dto.workflowRunId },
       );
     } catch (error) {
       if (error instanceof TopicReviewConfigError) {

@@ -1,16 +1,20 @@
 import {
   BadGatewayException,
+  forwardRef,
+  Inject,
   Injectable,
-  InternalServerErrorException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CreateRawPostDto, PostStatus } from '@facebook-automation/shared';
 import { resolvePostImagesDirectory } from '../../common/storage/uploads-path';
-import type { AppConfig } from '../../config/app.config';
 import type { JsonObject } from '../../database/types/json.types';
+import { PRODUCTION_JOB_NAMES } from '../jobs/constants/production-job.constants';
+import { JobsRegistryService } from '../jobs/jobs-registry.service';
+import { JobRunnerService } from '../jobs/services/job-runner.service';
 import { FindPostsResponseDto } from './dto/find-posts-response.dto';
 import { CreateInternalPostDto } from './dto/create-internal-post.dto';
 import { CreateManualPostDto } from './dto/create-manual-post.dto';
@@ -43,7 +47,14 @@ export class PostsService {
     private readonly postsRepository: PostsRepository,
     private readonly postVersionsService: PostVersionsService,
     private readonly postImagesService: PostImagesService,
-    private readonly configService: ConfigService<{ app: AppConfig }, true>,
+    @Optional()
+    private readonly configService?: ConfigService<Record<string, unknown>, true>,
+    @Optional()
+    @Inject(forwardRef(() => JobsRegistryService))
+    private readonly jobsRegistryService?: JobsRegistryService,
+    @Optional()
+    @Inject(forwardRef(() => JobRunnerService))
+    private readonly jobRunnerService?: JobRunnerService,
   ) {}
 
   async ingestRawPost(
@@ -87,47 +98,10 @@ export class PostsService {
           };
     const post = await this.postsRepository.createManualAssisted(createDto);
 
-    const appConfig = this.configService.get('app', { infer: true });
-
-    if (appConfig.n8nWebhookUrl === '') {
-      throw new InternalServerErrorException(
-        'N8N_WEBHOOK_URL is not configured',
-      );
-    }
-
-    const manualWebhookUrl = this.resolveManualGenerateWebhookUrl(
-      appConfig.n8nWebhookUrl,
-    );
-
-    let response: Response;
-
-    try {
-      response = await fetch(manualWebhookUrl, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          postId: post.id,
-          rawContext: dto.rawContext.trim(),
-          sourceUrl: dto.sourceUrl?.trim() || null,
-        }),
-      });
-    } catch (error) {
-      throw new BadGatewayException(
-        `Failed to reach manual generate webhook at ${manualWebhookUrl}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
-
-    if (!response.ok) {
-      throw new BadGatewayException(
-        `Failed to trigger manual generate webhook at ${manualWebhookUrl}. HTTP ${response.status}`,
-      );
-    }
-
-    this.logger.log(`Triggered manual generate webhook for post ${post.id}`);
+    await this.enqueueJob(PRODUCTION_JOB_NAMES.CONTENT_GENERATOR, {
+      source: 'manual',
+      postIds: [post.id],
+    });
 
     return this.hydratePostForRead(post);
   }
@@ -380,172 +354,28 @@ export class PostsService {
     id: number,
     dto: RegeneratePostContentDto,
   ): Promise<void> {
-    const appConfig = this.configService.get('app', { infer: true });
-
-    if (appConfig.n8nWebhookUrl === '') {
-      throw new InternalServerErrorException(
-        'N8N_WEBHOOK_URL is not configured',
-      );
-    }
-
     const hasImprovementHint =
       typeof dto.improvementHint === 'string' && dto.improvementHint.trim() !== '';
 
     if (!hasImprovementHint) {
-      const imageGenerationWebhookUrl = this.resolveImageGenerationWebhookUrl(
-        appConfig.n8nWebhookUrl,
-      );
-      const imageResponse = await this.postImageRegenerationRequest(
-        id,
-        imageGenerationWebhookUrl,
-      );
-
-      if (!imageResponse.ok) {
-        throw new BadGatewayException(
-          `Failed to trigger image generation webhook at ${imageGenerationWebhookUrl}. HTTP ${imageResponse.status}`,
-        );
-      }
-
-      this.logger.log(`Triggered image regeneration webhook for post ${id}`);
+      await this.findById(id);
+      await this.enqueueJob(PRODUCTION_JOB_NAMES.IMAGE_GENERATOR, {
+        source: 'manual-image-regeneration',
+        postIds: [id],
+      });
       return;
     }
-
-    const post = await this.findById(id);
     const activeVersion = await this.postVersionsService.findActive(id);
 
     if (!activeVersion) {
       throw new ActivePostVersionNotFoundException(id);
     }
 
-    const regenerationWebhookUrl = this.resolveRegenerationWebhookUrl(
-      appConfig.n8nWebhookUrl,
-    );
-
-    let response: Response;
-
-    try {
-      response = await fetch(regenerationWebhookUrl, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          postId: post.id,
-          textContent: activeVersion.textContent,
-          imagePrompt: activeVersion.imagePrompt,
-          improvementHint: dto.improvementHint ?? null,
-        }),
-      });
-    } catch (error) {
-      throw new BadGatewayException(
-        `Failed to reach regeneration webhook at ${regenerationWebhookUrl}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
-
-    if (!response.ok) {
-      throw new BadGatewayException(
-        `Failed to trigger regeneration webhook at ${regenerationWebhookUrl}. HTTP ${response.status}`,
-      );
-    }
-
-    this.logger.log(`Triggered regeneration webhook for post ${post.id}`);
-  }
-
-  private async postImageRegenerationRequest(
-    postId: number,
-    webhookUrl: string,
-  ): Promise<Response> {
-    try {
-      return await fetch(webhookUrl, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          postId,
-        }),
-      });
-    } catch (error) {
-      throw new BadGatewayException(
-        `Failed to reach image generation webhook at ${webhookUrl}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      );
-    }
-  }
-
-  private resolveRegenerationWebhookUrl(rawUrl: string): string {
-    const url = new URL(rawUrl);
-    const normalizedPath = url.pathname.replace(/\/$/, '');
-
-    if (
-      normalizedPath === '/webhook/regenerate-content' ||
-      normalizedPath === '/webhook-test/regenerate-content'
-    ) {
-      return url.toString();
-    }
-
-    if (normalizedPath === '') {
-      url.pathname = '/webhook/regenerate-content';
-      return url.toString();
-    }
-
-    if (normalizedPath.includes('/webhook/')) {
-      return url.toString();
-    }
-
-    url.pathname = `${normalizedPath}/webhook/regenerate-content`;
-    return url.toString();
-  }
-
-  private resolveManualGenerateWebhookUrl(rawUrl: string): string {
-    const url = new URL(rawUrl);
-    const normalizedPath = url.pathname.replace(/\/$/, '');
-
-    if (
-      normalizedPath === '/webhook/manual-generate' ||
-      normalizedPath === '/webhook-test/manual-generate'
-    ) {
-      return url.toString();
-    }
-
-    if (normalizedPath === '') {
-      url.pathname = '/webhook/manual-generate';
-      return url.toString();
-    }
-
-    if (normalizedPath.includes('/webhook/')) {
-      return url.toString();
-    }
-
-    url.pathname = `${normalizedPath}/webhook/manual-generate`;
-    return url.toString();
-  }
-
-  private resolveImageGenerationWebhookUrl(rawUrl: string): string {
-    const url = new URL(rawUrl);
-    const normalizedPath = url.pathname.replace(/\/$/, '');
-
-    if (
-      normalizedPath === '/webhook/generate-image' ||
-      normalizedPath === '/webhook-test/generate-image'
-    ) {
-      return url.toString();
-    }
-
-    if (normalizedPath === '') {
-      url.pathname = '/webhook/generate-image';
-      return url.toString();
-    }
-
-    if (normalizedPath.includes('/webhook/')) {
-      return url.toString();
-    }
-
-    url.pathname = `${normalizedPath}/webhook/generate-image`;
-    return url.toString();
+    await this.enqueueJob(PRODUCTION_JOB_NAMES.CONTENT_GENERATOR, {
+      source: 'manual-regeneration',
+      postIds: [id],
+      improvementHint: dto.improvementHint ?? null,
+    });
   }
 
   private resolveImageExtension(mimeType: string): string {
@@ -603,6 +433,34 @@ export class PostsService {
     }
 
     return hydratedPost;
+  }
+
+  private async enqueueJob(
+    jobName: string,
+    payload: Record<string, unknown>,
+  ): Promise<void> {
+    if (this.jobsRegistryService === undefined) {
+      throw new BadGatewayException(
+        `Job registry is not available for "${jobName}"`,
+      );
+    }
+
+    const job = this.jobsRegistryService.findByName(jobName);
+
+    if (job === null) {
+      throw new BadGatewayException(`Job "${jobName}" is not registered`);
+    }
+
+    if (this.jobRunnerService === undefined) {
+      throw new BadGatewayException(
+        `Job runner is not available for "${jobName}"`,
+      );
+    }
+
+    await this.jobRunnerService.run(job, {
+      triggerSource: 'http',
+      payload,
+    });
   }
 
   private parseActiveVersionScore(score: JsonObject | null): {

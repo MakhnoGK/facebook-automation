@@ -6,6 +6,7 @@ import { JobConfigEntity } from './entities/job-config.entity';
 import { JobRunEntity } from './entities/job-run.entity';
 import { JobStepEntity } from './entities/job-step.entity';
 import type { JobRunStatus, JobStepStatus, JobTriggerSource } from './contracts/job-runner.interface';
+import { DEFAULT_JOB_CONFIGS } from './constants/production-job.constants';
 
 export interface CreateJobRunInput {
   jobName: string;
@@ -47,6 +48,43 @@ export class JobsRepository {
 
     if (missingConfigs.length > 0) {
       await this.jobConfigRepository.save(missingConfigs);
+    }
+
+    await this.applyDefaultConfigs(jobNames);
+  }
+
+  private async applyDefaultConfigs(jobNames: string[]): Promise<void> {
+    if (jobNames.length === 0) {
+      return;
+    }
+
+    const configs = await this.jobConfigRepository.find({
+      where: { name: In(jobNames) },
+    });
+    const updates = configs.filter((config) => {
+      const defaults = DEFAULT_JOB_CONFIGS[config.name];
+
+      if (defaults === undefined) {
+        return false;
+      }
+
+      let changed = false;
+
+      if (config.cronExpression === null && defaults.cronExpression !== null) {
+        config.cronExpression = defaults.cronExpression;
+        changed = true;
+      }
+
+      if (config.timeoutMs === null && defaults.timeoutMs !== null) {
+        config.timeoutMs = defaults.timeoutMs;
+        changed = true;
+      }
+
+      return changed;
+    });
+
+    if (updates.length > 0) {
+      await this.jobConfigRepository.save(updates);
     }
   }
 

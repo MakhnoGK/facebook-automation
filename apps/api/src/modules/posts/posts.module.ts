@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { InternalApiKeyGuard } from '../../common/guards/internal-api-key.guard';
+import { JobsModule } from '../jobs/jobs.module';
 import { PostContentVersionEntity } from './entities/post-content-version.entity';
 import { PostImageEntity } from './entities/post-image.entity';
 import { PostEntity } from './entities/post.entity';
@@ -16,6 +17,7 @@ import { PostsService } from './posts.service';
 
 @Module({
   imports: [
+    forwardRef(() => JobsModule),
     TypeOrmModule.forFeature([
       PostEntity,
       PostContentVersionEntity,

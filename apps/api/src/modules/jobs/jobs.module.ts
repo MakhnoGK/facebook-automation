@@ -1,12 +1,25 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
+import { BudgetModule } from '../budget/budget.module';
+import { NewsCollectorModule } from '../news-collector/news-collector.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { PostsModule } from '../posts/posts.module';
+import { TopicCategoriesModule } from '../topic-categories/topic-categories.module';
+import { TopicSuggestionsModule } from '../topic-suggestions/topic-suggestions.module';
 import { JobConfigEntity } from './entities/job-config.entity';
 import { JobRunEntity } from './entities/job-run.entity';
 import { JobStepEntity } from './entities/job-step.entity';
 import { InternalRuntimeDemoJob } from './internal/internal-runtime-demo.job';
+import { ArxivCollectorJob } from './production/arxiv-collector.job';
+import { ContentGeneratorJob } from './production/content-generator.job';
+import { ContentScorerJob } from './production/content-scorer.job';
+import { ImageGeneratorJob } from './production/image-generator.job';
+import { NasaCollectorJob } from './production/nasa-collector.job';
+import { TopicReviewerJob } from './production/topic-reviewer.job';
+import { AnthropicJobsAiService } from './production/services/anthropic-jobs-ai.service';
+import { OpenAiImageGenerationService } from './production/services/openai-image-generation.service';
 import { JOB_DEFINITION_TOKEN } from './jobs.tokens';
 import { JobsController } from './jobs.controller';
 import { JobsRegistryService } from './jobs-registry.service';
@@ -27,19 +40,54 @@ import { StepExecutorService } from './services/step-executor.service';
 @Module({
   imports: [
     ConfigModule,
+    BudgetModule,
+    NewsCollectorModule,
     NotificationsModule,
+    forwardRef(() => PostsModule),
+    TopicCategoriesModule,
+    forwardRef(() => TopicSuggestionsModule),
     TypeOrmModule.forFeature([JobConfigEntity, JobRunEntity, JobStepEntity]),
   ],
   controllers: [JobsController],
   providers: [
     ApiKeyGuard,
     InternalRuntimeDemoJob,
+    AnthropicJobsAiService,
+    OpenAiImageGenerationService,
+    ArxivCollectorJob,
+    NasaCollectorJob,
+    TopicReviewerJob,
+    ContentGeneratorJob,
+    ImageGeneratorJob,
+    ContentScorerJob,
     {
       provide: JOB_DEFINITION_TOKEN,
-      useFactory: (internalRuntimeDemoJob: InternalRuntimeDemoJob) => [
+      useFactory: (
+        internalRuntimeDemoJob: InternalRuntimeDemoJob,
+        arxivCollectorJob: ArxivCollectorJob,
+        nasaCollectorJob: NasaCollectorJob,
+        topicReviewerJob: TopicReviewerJob,
+        contentGeneratorJob: ContentGeneratorJob,
+        imageGeneratorJob: ImageGeneratorJob,
+        contentScorerJob: ContentScorerJob,
+      ) => [
         internalRuntimeDemoJob,
+        arxivCollectorJob,
+        nasaCollectorJob,
+        topicReviewerJob,
+        contentGeneratorJob,
+        imageGeneratorJob,
+        contentScorerJob,
       ],
-      inject: [InternalRuntimeDemoJob],
+      inject: [
+        InternalRuntimeDemoJob,
+        ArxivCollectorJob,
+        NasaCollectorJob,
+        TopicReviewerJob,
+        ContentGeneratorJob,
+        ImageGeneratorJob,
+        ContentScorerJob,
+      ],
     },
     JobsRegistryService,
     JobsRepository,

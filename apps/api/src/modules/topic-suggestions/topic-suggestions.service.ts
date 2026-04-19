@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NOTIFICATION_CHANNEL_TOKEN } from '@facebook-automation/shared';
@@ -12,6 +13,7 @@ import type { INotificationChannel } from '@facebook-automation/shared';
 import { NotificationLevel } from '@facebook-automation/shared';
 import { DataSource, In, QueryFailedError, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
+import { BudgetService } from '../budget/budget.service';
 import type { TopicReviewConfig } from '../../config/topic-review.config';
 import { PostEntity } from '../posts/entities/post.entity';
 import { TopicCategoriesRepository } from '../topic-categories/topic-categories.repository';
@@ -46,6 +48,11 @@ export interface RunReviewResult {
   suggestionIds: string[];
 }
 
+interface TopicReviewTraceContext {
+  workflowRunId?: number;
+  jobRunId?: string;
+}
+
 @Injectable()
 export class TopicSuggestionsService {
   private readonly logger = new Logger(TopicSuggestionsService.name);
@@ -68,12 +75,18 @@ export class TopicSuggestionsService {
     private readonly contentGeneratorClient: IContentGeneratorClient,
     @Inject(NOTIFICATION_CHANNEL_TOKEN)
     private readonly notificationChannel: INotificationChannel,
+    @Optional()
+    private readonly budgetService?: BudgetService,
   ) {}
 
   async runReviewForCategory(
     categoryId: string,
-    workflowRunId?: number,
+    traceContextOrWorkflowRunId?: TopicReviewTraceContext | number,
   ): Promise<RunReviewResult> {
+    const traceContext =
+      typeof traceContextOrWorkflowRunId === 'number'
+        ? { workflowRunId: traceContextOrWorkflowRunId }
+        : traceContextOrWorkflowRunId;
     const category = await this.topicCategoriesRepository.findById(categoryId);
 
     if (!category || !category.enabled) {
@@ -99,7 +112,30 @@ export class TopicSuggestionsService {
         ? { promptHints: category.promptHints }
         : {}),
     };
-    const reviewResult = await this.topicReviewer.reviewTopics(reviewInput);
+    const reviewResult =
+      traceContext?.jobRunId !== undefined && this.budgetService !== undefined
+        ? await this.budgetService.track(
+            {
+              provider: 'anthropic',
+              operation: 'review_topics',
+              jobName: 'topic-reviewer',
+              jobRunId: traceContext.jobRunId,
+            },
+            async () => {
+              const result = await this.topicReviewer.reviewTopics(reviewInput);
+
+              return {
+                result,
+                usage: {
+                  costUsd: result.usage.estimatedCostUsd,
+                  tokensInput: result.usage.inputTokens,
+                  tokensOutput: result.usage.outputTokens,
+                  webSearchCount: result.usage.webSearchCount,
+                },
+              };
+            },
+          )
+        : await this.topicReviewer.reviewTopics(reviewInput);
     const queryRunner = this.dataSource.createQueryRunner();
     const suggestionIds: string[] = [];
     let createdCount = 0;
@@ -124,7 +160,7 @@ export class TopicSuggestionsService {
               category.id,
               expiresAt,
               suggestion,
-              workflowRunId,
+              traceContext,
             ),
           );
           const savedSuggestion = await topicSuggestionRepository.save(
@@ -719,7 +755,7 @@ export class TopicSuggestionsService {
     categoryId: string,
     expiresAt: Date,
     suggestion: ReviewedSuggestion,
-    workflowRunId?: number,
+    traceContext?: TopicReviewTraceContext,
   ): Partial<TopicSuggestion> {
     return {
       categoryId,
@@ -729,7 +765,8 @@ export class TopicSuggestionsService {
       aiReasoning: suggestion.reasoning ?? null,
       status: TopicSuggestionStatus.PENDING_APPROVAL,
       expiresAt,
-      workflowRunId: workflowRunId ?? null,
+      workflowRunId: traceContext?.workflowRunId ?? null,
+      jobRunId: traceContext?.jobRunId ?? null,
     };
   }
 
