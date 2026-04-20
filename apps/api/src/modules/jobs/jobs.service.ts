@@ -5,6 +5,16 @@ import { JobsRepository } from './jobs.repository';
 import { QueueRegistryService } from '../queue/queue-registry.service';
 import type { JobSummary } from './types/job-summary';
 import type { ListJobRunsDto } from './dto/list-job-runs.dto';
+import type { AdminJobSummaryDto } from './dto/admin-job-summary.dto';
+import type {
+  AdminJobRunDetailDto,
+  AdminJobRunListItemDto,
+} from './dto/admin-job-run.dto';
+import {
+  toAdminJobRunDetail,
+  toAdminJobRunListItem,
+  toAdminJobSummary,
+} from './views/admin-job.mapper';
 import { JobDefinitionNotFoundException } from './errors/job-definition-not-found.exception';
 import { JobRunNotFoundException } from './errors/job-run-not-found.exception';
 import { JobCancellationService } from './services/job-cancellation.service';
@@ -24,35 +34,50 @@ export class JobsService {
     private readonly queueRegistryService: QueueRegistryService,
   ) {}
 
-  async listJobs(): Promise<JobSummary[]> {
+  async listJobs(): Promise<AdminJobSummaryDto[]> {
     const jobs = this.jobsRegistryService.getAll().sort((left, right) =>
       left.name.localeCompare(right.name),
     );
 
     await this.jobsRepository.ensureConfigsExist(jobs.map((job) => job.name));
 
-    return Promise.all(jobs.map(async (job) => this.buildJobSummary(job.name)));
+    const summaries = await Promise.all(
+      jobs.map(async (job) => this.buildJobSummary(job.name)),
+    );
+
+    return summaries.map(toAdminJobSummary);
   }
 
-  async getJob(name: string): Promise<JobSummary> {
+  async getJob(name: string): Promise<AdminJobSummaryDto> {
     this.requireJob(name);
     await this.jobsRepository.ensureConfigsExist([name]);
-    return this.buildJobSummary(name);
+    const summary = await this.buildJobSummary(name);
+    return toAdminJobSummary(summary);
   }
 
   async listRuns(
     name: string,
     query: ListJobRunsDto,
-  ): Promise<JobRunEntity[]> {
+  ): Promise<AdminJobRunListItemDto[]> {
     this.requireJob(name);
-    return this.jobsRepository.findRunsByJobName(
-      name,
-      query.status,
-      query.limit ?? 20,
-    );
+
+    const runs = await this.jobsRepository.findRunsByJobName(name, {
+      ...(query.status === undefined ? {} : { status: query.status }),
+      ...(query.triggerSource === undefined
+        ? {}
+        : { triggerSource: query.triggerSource }),
+      ...(query.before === undefined ? {} : { before: new Date(query.before) }),
+      ...(query.after === undefined ? {} : { after: new Date(query.after) }),
+      limit: query.limit ?? 20,
+    });
+
+    return runs.map(toAdminJobRunListItem);
   }
 
-  async getRunDetails(name: string, jobRunId: string): Promise<JobRunEntity> {
+  async getRunDetails(
+    name: string,
+    jobRunId: string,
+  ): Promise<AdminJobRunDetailDto> {
     this.requireJob(name);
 
     const run = await this.jobsRepository.findRunWithSteps(name, jobRunId);
@@ -61,7 +86,19 @@ export class JobsService {
       throw new JobRunNotFoundException(name, jobRunId);
     }
 
-    return run;
+    const [parentRun, childRuns] = await Promise.all([
+      run.parentRunId === null
+        ? Promise.resolve(null)
+        : this.jobsRepository.findRunById(run.parentRunId),
+      this.jobsRepository.findChildRuns(jobRunId),
+    ]);
+
+    return toAdminJobRunDetail({
+      run,
+      steps: run.steps ?? [],
+      parentRun,
+      childRuns,
+    });
   }
 
   async runNow(
@@ -77,7 +114,7 @@ export class JobsService {
     return { jobRunId };
   }
 
-  async freeze(name: string): Promise<JobSummary> {
+  async freeze(name: string): Promise<AdminJobSummaryDto> {
     this.requireJob(name);
     await this.jobsRepository.updateConfig(name, { frozen: true });
     await this.jobsSchedulerService.syncJobByName(name);
@@ -85,7 +122,7 @@ export class JobsService {
     return this.getJob(name);
   }
 
-  async unfreeze(name: string): Promise<JobSummary> {
+  async unfreeze(name: string): Promise<AdminJobSummaryDto> {
     this.requireJob(name);
     await this.jobsRepository.updateConfig(name, { frozen: false });
     await this.jobsSchedulerService.syncJobByName(name);
@@ -97,7 +134,7 @@ export class JobsService {
     name: string,
     jobRunId: string,
     reason: string,
-  ): Promise<JobRunEntity> {
+  ): Promise<AdminJobRunDetailDto> {
     this.requireJob(name);
     const run = await this.jobsRepository.findRunByIdAndJobName(name, jobRunId);
 
@@ -126,7 +163,9 @@ export class JobsService {
       }
     }
 
-    return this.jobRunStateService.markCancelled(jobRunId, reason);
+    await this.jobRunStateService.markCancelled(jobRunId, reason);
+
+    return this.getRunDetails(name, jobRunId);
   }
 
   private async buildJobSummary(name: string): Promise<JobSummary> {
@@ -159,3 +198,5 @@ export class JobsService {
     return job;
   }
 }
+
+export type { JobRunEntity };

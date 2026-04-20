@@ -10,7 +10,7 @@ export const budgetConfig = registerAs(
   (): BudgetConfig => ({
     anthropicDailyBudgetUsd: parseNumber(
       process.env['ANTHROPIC_DAILY_BUDGET_USD'],
-      1,
+      10,
     ),
     openaiDailyBudgetUsd: parseNumber(
       process.env['OPENAI_DAILY_BUDGET_USD'],

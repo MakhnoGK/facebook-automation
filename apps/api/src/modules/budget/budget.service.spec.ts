@@ -28,7 +28,7 @@ type BudgetConfigServiceMock = {
 
 const buildConfigService = (): BudgetConfigServiceMock => ({
   get: jest.fn((_key: string, _options: { infer: true }) => ({
-    anthropicDailyBudgetUsd: 1,
+    anthropicDailyBudgetUsd: 10,
     openaiDailyBudgetUsd: 2,
   })),
 });
@@ -64,23 +64,23 @@ describe('BudgetService', () => {
   });
 
   it('blocks calls when the provider daily budget is exhausted', async () => {
-    budgetRepository.getDailySpend.mockResolvedValueOnce(1.05);
+    budgetRepository.getDailySpend.mockResolvedValueOnce(10.05);
 
     await expect(service.ensureWithinBudget('anthropic')).rejects.toBeInstanceOf(
       BudgetExhaustedError,
     );
     expect(metricsService.updateBudgetUtilization).toHaveBeenCalledWith(
       'anthropic',
-      1.05,
+      1.0050000000000001,
     );
   });
 
   it('records usage and emits threshold notifications', async () => {
     budgetRepository.createRecord.mockResolvedValueOnce();
-    budgetRepository.getDailySpend.mockResolvedValueOnce(0.82);
+    budgetRepository.getDailySpend.mockResolvedValueOnce(8.2);
     budgetRepository.getTopJobSpend.mockResolvedValueOnce({
       jobName: 'content-generator',
-      costUsd: 0.6,
+      costUsd: 6,
     });
 
     await service.recordUsage(

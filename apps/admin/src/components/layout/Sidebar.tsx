@@ -1,7 +1,10 @@
 import {
+  BellIcon,
   BookOpenTextIcon,
   CheckCircle2Icon,
+  DollarSignIcon,
   InboxIcon,
+  PlayCircleIcon,
   ShieldAlertIcon,
   TagsIcon,
   TimerResetIcon,
@@ -39,8 +42,10 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
   const { data: stats } = usePostStatsQuery();
   const { data: apiCosts } = useDailyApiCostsQuery();
   const isTopicReviewActive = location.pathname.startsWith('/topics');
+  const isJobsActive = location.pathname.startsWith('/jobs');
+  const isSettingsActive = location.pathname.startsWith('/settings');
 
-  const navItems: SidebarNavItem[] = [
+  const moderationItems: SidebarNavItem[] = [
     {
       label: 'Queue',
       to: '/queue',
@@ -66,6 +71,11 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
     },
   ];
 
+  const runtimeItems: SidebarNavItem[] = [
+    { label: 'Jobs', to: '/jobs', icon: PlayCircleIcon },
+    { label: 'Budget', to: '/budget', icon: DollarSignIcon },
+  ];
+
   return (
     <div className={cn('flex h-full w-full flex-col bg-background', className)}>
       <div className="p-6">
@@ -75,14 +85,11 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
       </div>
 
       <nav className="flex flex-col gap-1 px-3">
-        {navItems.map((item) => {
+        {moderationItems.map((item) => {
           const Icon = item.icon;
 
           return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-            >
+            <NavLink key={item.to} to={item.to}>
               {({ isActive }) => (
                 <Button
                   variant="ghost"
@@ -107,6 +114,36 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
           );
         })}
       </nav>
+
+      <div className="px-3 pt-4">
+        <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Runtime
+        </p>
+        <div className="flex flex-col gap-1">
+          {runtimeItems.map((item) => {
+            const Icon = item.icon;
+            const active =
+              item.to === '/jobs' ? isJobsActive : location.pathname === item.to;
+
+            return (
+              <NavLink key={item.to} to={item.to}>
+                {() => (
+                  <Button
+                    variant="ghost"
+                    className={cn(
+                      'h-9 w-full justify-start px-3 text-sm text-foreground transition-colors duration-150',
+                      active && 'bg-muted font-medium',
+                    )}
+                  >
+                    <Icon className="size-4" />
+                    <span>{item.label}</span>
+                  </Button>
+                )}
+              </NavLink>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="px-3 pt-4">
         <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -154,6 +191,28 @@ export function Sidebar({ className }: SidebarProps): JSX.Element {
               >
                 <TagsIcon className="size-4" />
                 <span>Категорії</span>
+              </Button>
+            )}
+          </NavLink>
+        </div>
+      </div>
+
+      <div className="px-3 pt-4">
+        <p className="px-3 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          Settings
+        </p>
+        <div className="flex flex-col gap-1">
+          <NavLink to="/settings/notifications">
+            {() => (
+              <Button
+                variant="ghost"
+                className={cn(
+                  'h-9 w-full justify-start px-3 text-sm text-foreground transition-colors duration-150',
+                  isSettingsActive && 'bg-muted font-medium',
+                )}
+              >
+                <BellIcon className="size-4" />
+                <span>Notifications</span>
               </Button>
             )}
           </NavLink>

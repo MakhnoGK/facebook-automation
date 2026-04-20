@@ -11,15 +11,17 @@ import {
 import {
   ApiBearerAuth,
   ApiOperation,
-  ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
-import type { JobSummary } from './types/job-summary';
 import { CancelJobRunDto } from './dto/cancel-job-run.dto';
 import { ListJobRunsDto } from './dto/list-job-runs.dto';
 import { RunJobDto } from './dto/run-job.dto';
-import { JobRunEntity } from './entities/job-run.entity';
+import type { AdminJobSummaryDto } from './dto/admin-job-summary.dto';
+import type {
+  AdminJobRunDetailDto,
+  AdminJobRunListItemDto,
+} from './dto/admin-job-run.dto';
 import { JobsService } from './jobs.service';
 
 @ApiTags('jobs')
@@ -31,13 +33,13 @@ export class JobsController {
 
   @Get()
   @ApiOperation({ summary: 'List registered jobs with runtime state' })
-  async listJobs(): Promise<JobSummary[]> {
+  async listJobs(): Promise<AdminJobSummaryDto[]> {
     return this.jobsService.listJobs();
   }
 
   @Get(':name')
   @ApiOperation({ summary: 'Get one job with runtime state' })
-  async getJob(@Param('name') name: string): Promise<JobSummary> {
+  async getJob(@Param('name') name: string): Promise<AdminJobSummaryDto> {
     return this.jobsService.getJob(name);
   }
 
@@ -46,20 +48,16 @@ export class JobsController {
   async listRuns(
     @Param('name') name: string,
     @Query() query: ListJobRunsDto,
-  ): Promise<JobRunEntity[]> {
+  ): Promise<AdminJobRunListItemDto[]> {
     return this.jobsService.listRuns(name, query);
   }
 
   @Get(':name/runs/:id')
   @ApiOperation({ summary: 'Get one run with step details' })
-  @ApiResponse({
-    status: 200,
-    type: JobRunEntity,
-  })
   async getRunDetails(
     @Param('name') name: string,
     @Param('id', new ParseUUIDPipe()) id: string,
-  ): Promise<JobRunEntity> {
+  ): Promise<AdminJobRunDetailDto> {
     return this.jobsService.getRunDetails(name, id);
   }
 
@@ -74,13 +72,13 @@ export class JobsController {
 
   @Post(':name/freeze')
   @ApiOperation({ summary: 'Freeze repeatable scheduling for a job' })
-  async freeze(@Param('name') name: string): Promise<JobSummary> {
+  async freeze(@Param('name') name: string): Promise<AdminJobSummaryDto> {
     return this.jobsService.freeze(name);
   }
 
   @Post(':name/unfreeze')
   @ApiOperation({ summary: 'Unfreeze repeatable scheduling for a job' })
-  async unfreeze(@Param('name') name: string): Promise<JobSummary> {
+  async unfreeze(@Param('name') name: string): Promise<AdminJobSummaryDto> {
     return this.jobsService.unfreeze(name);
   }
 
@@ -90,7 +88,7 @@ export class JobsController {
     @Param('name') name: string,
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() dto: CancelJobRunDto,
-  ): Promise<JobRunEntity> {
+  ): Promise<AdminJobRunDetailDto> {
     return this.jobsService.cancelRun(name, id, dto.reason);
   }
 }

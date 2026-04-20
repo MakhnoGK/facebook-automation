@@ -9,19 +9,39 @@ const PAGE_TITLES: Record<string, string> = {
   '/approved': 'Approved',
   '/rejected': 'Rejected',
   '/incidents': 'Incidents',
+  '/jobs': 'Jobs',
+  '/budget': 'Budget',
+  '/settings/notifications': 'Notifications',
   '/topics/queue': 'Черга тем',
   '/topics/categories': 'Огляд тем',
 };
 
+function resolvePageTitle(pathname: string): string {
+  if (PAGE_TITLES[pathname]) {
+    return PAGE_TITLES[pathname];
+  }
+  if (pathname.startsWith('/topics')) {
+    return 'Огляд тем';
+  }
+  if (pathname.startsWith('/jobs')) {
+    return 'Jobs';
+  }
+  if (pathname.startsWith('/settings')) {
+    return 'Settings';
+  }
+  return 'Moderation';
+}
+
 export function AppLayout(): JSX.Element {
   const location = useLocation();
-  const pageTitle =
-    PAGE_TITLES[location.pathname] ??
-    (location.pathname.startsWith('/topics') ? 'Огляд тем' : 'Moderation');
+  const pageTitle = resolvePageTitle(location.pathname);
   const { data: stats, isLoading } = usePostStatsQuery();
-  const mainContentWidth = location.pathname.startsWith('/topics')
-    ? 'max-w-7xl'
-    : 'max-w-4xl';
+  const isWideLayout =
+    location.pathname.startsWith('/topics') ||
+    location.pathname.startsWith('/jobs') ||
+    location.pathname.startsWith('/budget') ||
+    location.pathname.startsWith('/settings');
+  const mainContentWidth = isWideLayout ? 'max-w-7xl' : 'max-w-4xl';
 
   return (
     <div className="h-screen bg-muted/20">

@@ -8,6 +8,7 @@ import {
 import { Worker, type Job as BullJob } from 'bullmq';
 import { NotificationLevel } from '@facebook-automation/shared';
 import type IORedis from 'ioredis';
+import type { RedisOptions } from 'ioredis';
 import { JOB_TRIGGER_DISPATCH_NAME } from '../constants/job-queue.constants';
 import type { AbstractJob } from '../contracts/abstract-job';
 import { JobCancelledError } from '../errors/job-cancelled.error';
@@ -49,15 +50,22 @@ export class JobsRuntimeService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    await this.verifyRedisConnection();
+
     const jobs = this.jobsRegistryService.getAll();
     await this.jobsRepository.ensureConfigsExist(jobs.map((job) => job.name));
+
+    // Each Worker needs its own Redis connections (main + blocking).
+    // Passing connection OPTIONS (not an IORedis instance) lets BullMQ
+    // create and manage dedicated connections per worker.
+    const workerConnection = this.buildWorkerConnectionOptions();
 
     for (const job of jobs) {
       const worker = new Worker<JobQueuePayload>(
         job.name,
         async (bullJob) => this.processQueueJob(job, bullJob),
         {
-          connection: this.redisConnection,
+          connection: workerConnection,
           concurrency: 1,
           removeOnComplete: {
             count: 100,
@@ -75,17 +83,92 @@ export class JobsRuntimeService implements OnModuleInit, OnModuleDestroy {
         );
       });
 
-      await worker.waitUntilReady();
+      try {
+        await Promise.race([
+          worker.waitUntilReady(),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () =>
+                reject(
+                  new Error(
+                    `Worker "${job.name}" failed to connect to Redis within 15 s`,
+                  ),
+                ),
+              15_000,
+            ),
+          ),
+        ]);
+      } catch (error) {
+        await worker.close().catch(() => {});
+        throw error;
+      }
+
+      this.logger.log(`Worker for "${job.name}" is ready`);
       this.workers.set(job.name, worker);
     }
 
     await this.jobsSchedulerService.syncAll();
+    this.logger.log('All job workers initialised and schedulers synced');
   }
 
   async onModuleDestroy(): Promise<void> {
     await Promise.all(
       [...this.workers.values()].map(async (worker) => worker.close()),
     );
+  }
+
+  /**
+   * Eagerly connect the shared IORedis instance and verify with PING.
+   * Uses stderr so the output is visible even when Docker buffers stdout.
+   */
+  private async verifyRedisConnection(): Promise<void> {
+    const { host, port } = this.redisConnection.options;
+    process.stderr.write(
+      `[JobsRuntime] onModuleInit — verifying Redis at ${host ?? '?'}:${port ?? '?'}\n`,
+    );
+
+    try {
+      if (this.redisConnection.status === 'wait') {
+        await Promise.race([
+          this.redisConnection.connect(),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new Error('Redis connect timed out (10 s)')),
+              10_000,
+            ),
+          ),
+        ]);
+      }
+
+      const pong = await this.redisConnection.ping();
+      process.stderr.write(`[JobsRuntime] Redis connected (PING=${pong})\n`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      process.stderr.write(
+        `[JobsRuntime] FATAL — cannot reach Redis: ${message}\n`,
+      );
+      throw error;
+    }
+  }
+
+  /**
+   * Build plain connection options from the shared IORedis instance.
+   * Workers receive options (not an IORedis instance) so BullMQ creates
+   * independent connections it fully owns and can clean up on close().
+   */
+  private buildWorkerConnectionOptions(): RedisOptions {
+    const opts = this.redisConnection.options;
+
+    return {
+      ...(opts.host !== undefined ? { host: opts.host } : {}),
+      ...(opts.port !== undefined ? { port: opts.port } : {}),
+      ...(opts.password !== undefined ? { password: opts.password } : {}),
+      ...(opts.username !== undefined ? { username: opts.username } : {}),
+      ...(opts.db !== undefined ? { db: opts.db } : {}),
+      ...(opts.tls !== undefined ? { tls: opts.tls } : {}),
+      connectTimeout: opts.connectTimeout ?? 10_000,
+      maxRetriesPerRequest: null,
+    };
   }
 
   private async processQueueJob(

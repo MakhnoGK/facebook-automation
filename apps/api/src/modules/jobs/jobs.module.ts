@@ -3,6 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApiKeyGuard } from '../../common/guards/api-key.guard';
 import { BudgetModule } from '../budget/budget.module';
+import { ArxivCollectorService } from '../news-collector/arxiv-collector.service';
+import { NasaApodCollectorService } from '../news-collector/nasa-apod-collector.service';
 import { NewsCollectorModule } from '../news-collector/news-collector.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PostsModule } from '../posts/posts.module';
@@ -51,6 +53,8 @@ import { StepExecutorService } from './services/step-executor.service';
   controllers: [JobsController],
   providers: [
     ApiKeyGuard,
+    ArxivCollectorService,
+    NasaApodCollectorService,
     InternalRuntimeDemoJob,
     AnthropicJobsAiService,
     OpenAiImageGenerationService,

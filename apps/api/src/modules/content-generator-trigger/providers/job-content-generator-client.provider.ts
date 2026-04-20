@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import type {
   IContentGeneratorClient,
   TriggerFromSuggestionPayload,
@@ -10,7 +10,9 @@ import { PRODUCTION_JOB_NAMES } from '../../jobs/constants/production-job.consta
 @Injectable()
 export class JobContentGeneratorClient implements IContentGeneratorClient {
   constructor(
+    @Inject(forwardRef(() => JobsRegistryService))
     private readonly jobsRegistryService: JobsRegistryService,
+    @Inject(forwardRef(() => JobRunnerService))
     private readonly jobRunnerService: JobRunnerService,
   ) {}
 

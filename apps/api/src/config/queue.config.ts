@@ -9,7 +9,7 @@ export interface QueueConfig {
 export const queueConfig = registerAs(
   'queue',
   (): QueueConfig => ({
-    redisUrl: process.env['REDIS_URL'] ?? 'redis://localhost:6379',
+    redisUrl: process.env['REDIS_URL'] ?? 'redis://redis:6379',
     redisPassword: process.env['REDIS_PASSWORD'] ?? '',
     defaultJobTimeoutMs: parseInteger(
       process.env['JOB_TIMEOUT_MS'],

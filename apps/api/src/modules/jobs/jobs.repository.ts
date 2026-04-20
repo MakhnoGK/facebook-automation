@@ -1,12 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import type { StepDefinition } from './contracts/step-definition';
 import { JobConfigEntity } from './entities/job-config.entity';
 import { JobRunEntity } from './entities/job-run.entity';
 import { JobStepEntity } from './entities/job-step.entity';
 import type { JobRunStatus, JobStepStatus, JobTriggerSource } from './contracts/job-runner.interface';
 import { DEFAULT_JOB_CONFIGS } from './constants/production-job.constants';
+
+export interface FindRunsFilters {
+  status?: JobRunStatus;
+  triggerSource?: JobTriggerSource;
+  before?: Date;
+  after?: Date;
+  limit?: number;
+}
 
 export interface CreateJobRunInput {
   jobName: string;
@@ -200,13 +208,63 @@ export class JobsRepository {
 
   async findRunsByJobName(
     jobName: string,
-    status?: JobRunStatus,
+    filtersOrStatus?: FindRunsFilters | JobRunStatus,
     limit = 20,
   ): Promise<JobRunEntity[]> {
+    const filters: FindRunsFilters =
+      typeof filtersOrStatus === 'string'
+        ? { status: filtersOrStatus }
+        : filtersOrStatus ?? {};
+
+    const take = filters.limit ?? limit;
+    const where: Record<string, unknown> = { jobName };
+
+    if (filters.status !== undefined) {
+      where.status = filters.status;
+    }
+
+    if (filters.triggerSource !== undefined) {
+      where.triggerSource = filters.triggerSource;
+    }
+
+    if (filters.before !== undefined && filters.after !== undefined) {
+      where.createdAt = MoreThan(filters.after);
+      const qb = this.jobRunRepository
+        .createQueryBuilder('run')
+        .where('run.job_name = :jobName', { jobName })
+        .andWhere('run.created_at > :after', { after: filters.after })
+        .andWhere('run.created_at < :before', { before: filters.before });
+
+      if (filters.status !== undefined) {
+        qb.andWhere('run.status = :status', { status: filters.status });
+      }
+
+      if (filters.triggerSource !== undefined) {
+        qb.andWhere('run.trigger_source = :triggerSource', {
+          triggerSource: filters.triggerSource,
+        });
+      }
+
+      return qb.orderBy('run.created_at', 'DESC').take(take).getMany();
+    }
+
+    if (filters.before !== undefined) {
+      where.createdAt = LessThan(filters.before);
+    } else if (filters.after !== undefined) {
+      where.createdAt = MoreThan(filters.after);
+    }
+
     return this.jobRunRepository.find({
-      where: status === undefined ? { jobName } : { jobName, status },
+      where,
       order: { createdAt: 'DESC' },
-      take: limit,
+      take,
+    });
+  }
+
+  async findChildRuns(parentRunId: string): Promise<JobRunEntity[]> {
+    return this.jobRunRepository.find({
+      where: { parentRunId },
+      order: { createdAt: 'ASC' },
     });
   }
 
